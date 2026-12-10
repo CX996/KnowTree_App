@@ -79,8 +79,27 @@ fn config_file_state(path: &Path) -> Result<(), String> {
     }
 }
 
+fn has_explicit_settings(path: &Path) -> bool {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<AiConfigFile>(&text).ok())
+        .map(|config| !config.base_url.trim().is_empty() && !config.model.trim().is_empty())
+        .unwrap_or(false)
+}
+
+fn ensure_config_matches_stored_key(path: &Path) -> Result<(), String> {
+    config_file_state(path)?;
+    if read_key()?.is_some() && !has_explicit_settings(path) {
+        return Err(
+            "AI 配置丢失，已保存的 API Key 无法确定服务地址，请重新填写 Base URL 和 API Key，或清除 Key"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 pub fn ensure_config_readable(app: &AppHandle) -> Result<(), String> {
-    config_file_state(&config_path(app)?)
+    ensure_config_matches_stored_key(&config_path(app)?)
 }
 
 fn normalize(mut config: AiConfigFile) -> AiConfigFile {
@@ -216,6 +235,9 @@ pub fn load(app: &AppHandle) -> Result<AiConfigView, String> {
     }
     let config = read_config(&path);
     let key = read_key()?;
+    if key.is_some() && !has_explicit_settings(&path) {
+        return Ok(view(&AiConfigFile::default(), None));
+    }
     Ok(view(&config, key.as_deref()))
 }
 
@@ -230,7 +252,7 @@ pub fn save(
     let path = config_path(app)?;
     let provided = api_key.map(str::trim).filter(|value| !value.is_empty());
     if provided.is_none() {
-        config_file_state(&path)?;
+        ensure_config_matches_stored_key(&path)?;
     }
     let previous = read_config(&path);
     let previous_key = read_key()?;
@@ -348,6 +370,25 @@ mod tests {
             next_last_tested(&previous, "https://example.com", "demo-model", true),
             None
         );
+    }
+
+    #[test]
+    fn explicit_settings_require_base_url_and_model() {
+        let root = temp_dir("explicit");
+        let path = root.join(CONFIG_FILE);
+
+        assert!(!has_explicit_settings(&path));
+
+        fs::write(&path, b"{}").unwrap();
+        assert!(!has_explicit_settings(&path));
+
+        fs::write(&path, br#"{"baseUrl":"  ","model":"deepseek-flash"}"#).unwrap();
+        assert!(!has_explicit_settings(&path));
+
+        fs::write(&path, br#"{"baseUrl":"https://example.com","model":"demo"}"#).unwrap();
+        assert!(has_explicit_settings(&path));
+
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
