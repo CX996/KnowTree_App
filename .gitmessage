@@ -1,0 +1,10 @@
+# <type>(<scope>): <中文摘要，不超过 50 个汉字>
+#
+# 变更：
+# 原因：
+# 验证：
+# 风险：
+#
+# type: feat fix refactor test docs chore perf
+# scope: api web local db docs repo
+# 不要提交密钥、.env.local、日志、数据库导出或构建产物。
