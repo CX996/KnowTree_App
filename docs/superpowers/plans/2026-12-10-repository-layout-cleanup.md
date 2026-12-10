@@ -34,7 +34,7 @@
 - Consumes: existing repository layout test helper `root`.
 - Produces: layout tests assert `docs/design/references`, no root `design`, and the tracked editor exclusions.
 
-- [ ] **Step 1: Update the layout test so the new structure is required**
+- [x] **Step 1: Update the layout test so the new structure is required**
 
 Replace `scripts/tests/repository-layout.test.mjs` with:
 
@@ -68,9 +68,9 @@ const legacy = [
   'design',
 ];
 const referenceFiles = [
-  '方向A-暗绿-01.jpg',
-  '方向A-暗绿-02.jpg',
-  '方向A-暗绿-03.jpg',
+  '方向A-暖绿-01.jpg',
+  '方向A-暖绿-02.jpg',
+  '方向A-暖绿-03.jpg',
   '方向B-暗金-01.jpg',
   '方向B-暗金-02.jpg',
   '方向B-暗金-03.jpg',
@@ -117,7 +117,7 @@ test('editor hides generated and local-only directories', () => {
 });
 ```
 
-- [ ] **Step 2: Run the layout test and verify it fails**
+- [x] **Step 2: Run the layout test and verify it fails**
 
 Run:
 
@@ -127,7 +127,7 @@ node --test scripts/tests/repository-layout.test.mjs
 
 Expected: FAIL because `docs/design/references`, `.vscode/settings.json` are missing and root `design` still exists.
 
-- [ ] **Step 3: Move the tracked visual references**
+- [x] **Step 3: Move the tracked visual references**
 
 Run:
 
@@ -137,7 +137,7 @@ git mv design/references docs/design/references
 
 Expected: all 9 reference JPG files move under `docs/design/references`; the now-empty root `design` directory disappears.
 
-- [ ] **Step 4: Add editor exclusions**
+- [x] **Step 4: Add editor exclusions**
 
 Create `.vscode/settings.json`:
 
@@ -158,7 +158,7 @@ Create `.vscode/settings.json`:
 }
 ```
 
-- [ ] **Step 5: Run the layout test and verify it passes**
+- [x] **Step 5: Run the layout test and verify it passes**
 
 Run:
 
@@ -168,7 +168,7 @@ node --test scripts/tests/repository-layout.test.mjs
 
 Expected: 4 layout tests pass.
 
-- [ ] **Step 6: Commit the structural change**
+- [x] **Step 6: Commit the structural change**
 
 Run:
 
@@ -193,7 +193,7 @@ Expected: one commit containing only the test, moved reference assets, and edito
 - Consumes: new directory `docs/design/references`.
 - Produces: all non-migration documentation references the new location.
 
-- [ ] **Step 1: Replace stale visual reference paths**
+- [x] **Step 1: Replace stale visual reference paths**
 
 Apply these exact path replacements:
 
@@ -213,7 +213,7 @@ docs/design/character/knowtree-spirit-fox-production-brief.md:
   design/references/概念-03.jpg -> docs/design/references/概念-03.jpg
 ```
 
-- [ ] **Step 2: Confirm only the migration design mentions the old path**
+- [x] **Step 2: Confirm only the migration design mentions the old path**
 
 Run:
 
@@ -221,9 +221,9 @@ Run:
 rg -n -F "design/references" README.md docs AGENTS.md CONTRIBUTING.md scripts apps -g "!node_modules/**" -g "!dist/**"
 ```
 
-Expected: old-path matches remain only in `docs/superpowers/specs/2026-12-10-repository-layout-cleanup-design.md` as migration context; all operational paths use `docs/design/references`.
+Expected: old-path matches remain only in the migration design and migration plan as historical context; all operational paths use `docs/design/references`.
 
-- [ ] **Step 3: Run layout and documentation checks**
+- [x] **Step 3: Run layout and documentation checks**
 
 Run:
 
@@ -234,7 +234,7 @@ git diff --check
 
 Expected: all layout tests pass and no whitespace errors.
 
-- [ ] **Step 4: Commit documentation synchronization**
+- [x] **Step 4: Commit documentation synchronization**
 
 Run:
 
@@ -257,7 +257,7 @@ Expected: documentation-only commit with Chinese message.
 - Consumes: completed structural and documentation changes.
 - Produces: verified layout and recorded completion status.
 
-- [ ] **Step 1: Run the full application verification**
+- [x] **Step 1: Run the full application verification**
 
 Run:
 
@@ -272,7 +272,7 @@ git diff --check
 
 Expected: root/API tests, local client tests, lint, and both builds pass.
 
-- [ ] **Step 2: Verify the deployed entrypoint was not changed**
+- [x] **Step 2: Verify the deployed entrypoint was not changed**
 
 Run:
 
@@ -284,15 +284,15 @@ Get-Content vercel.json -Raw
 
 Expected: both paths exist and `vercel.json` still uses `api/index.js` and `apps/web`.
 
-- [ ] **Step 3: Mark the design as implemented**
+- [x] **Step 3: Mark the design as implemented**
 
 Change the design status from `待用户审核` to `已实施`. Do not rewrite the historical context section.
 
-- [ ] **Step 4: Mark completed plan checkboxes**
+- [x] **Step 4: Mark completed plan checkboxes**
 
 Change every executed `- [ ]` item in this plan to `- [x]` after the associated command has passed.
 
-- [ ] **Step 5: Commit verification and completion status**
+- [x] **Step 5: Commit verification and completion status**
 
 Run:
 
@@ -302,6 +302,21 @@ git commit -m "docs(repo): 完成仓库目录整理"
 ```
 
 Expected: completion commit follows the verified implementation.
+
+### Task 3 Verification Record
+
+Executed on 2026-12-10:
+
+- Repository layout: 4 tests passed.
+- Root project: 67 tests passed.
+- API: 114 tests passed.
+- Local client: 26 files and 315 tests passed.
+- `pnpm lint`: passed.
+- Root `pnpm build`: passed.
+- Local `pnpm build`: passed.
+- `api/index.js` exists and remains configured as the Vercel function.
+- `vercel.json` still uses `apps/web` and `/api/index?path=$1`.
+- `git diff --check`: passed.
 
 ---
 
@@ -379,4 +394,3 @@ git ls-remote --heads origin
 ```
 
 Expected: only `main`, `develop`, and current `test/*` branches.
-
