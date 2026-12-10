@@ -91,9 +91,9 @@ export function treePageHtml(input: TreePageInput): string {
     : emptyState('还没有枝干', '先建一个领域，再把归档内容放进去。');
 
   const suggestionCard = listing.pendingCount
-    ? `<button class="tree-card" type="button" data-action="open-unclassified">
+    ? `<button class="tree-card" type="button" data-action="organize-open">
         <span><strong>AI 整理建议</strong><small>${listing.pendingCount} 条档案等待确认位置</small></span>
-        <span class="tree-card__badge">去确认</span>
+        <span class="tree-card__badge">开始整理</span>
       </button>`
     : '';
 
@@ -117,6 +117,11 @@ export function treePageHtml(input: TreePageInput): string {
       </button>
       ${suggestionCard}
     </div>
+    ${
+      roots.length
+        ? ''
+        : '<button class="btn btn-primary tree-new-root" type="button" data-action="organize-open">让 AI 整理档案</button>'
+    }
     <button class="btn btn-ghost tree-new-root" type="button" data-action="new-root-node">新建一级节点</button>
   </section>`;
 }

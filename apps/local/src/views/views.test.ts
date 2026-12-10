@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeEntry, makeNode, makeReview, makeSettings } from '../test/factories';
 import { toast } from '../ui/format';
 import { archiveDecisionHtml, archiveDetailHtml, archiveView, editEntryFormHtml } from './archive';
+import { organizeCardHtml, organizeIntroHtml, organizeSummaryHtml } from './organize';
 import { buildSettingsPatch, settingsPatchFromForm, settingsView } from './settings';
 import { inboxView } from './inbox';
 import { captureFormHtml } from './capture';
@@ -735,6 +736,7 @@ describe('treePageHtml', () => {
     expect(html).toContain('2 条档案等待确认位置');
     expect(html).toContain('data-action="tree-mode" data-mode="all"');
     expect(html).toContain('data-action="new-root-node"');
+    expect(html).toContain('data-action="organize-open"');
     expect(html).toContain('技术');
     expect(html).toContain('机器人');
   });
@@ -928,5 +930,128 @@ describe('nodeFormHtml with entry', () => {
     });
     expect(html).toContain('name="entryId" value="e9"');
     expect(html).toContain('新建节点后归档');
+  });
+});
+
+describe('organizeIntroHtml', () => {
+  it('offers three scopes when AI is ready', () => {
+    const html = organizeIntroHtml({
+      counts: { all: 42, recent: 42, unclassified: 7, pending: 5 },
+      aiReady: true,
+    });
+
+    expect(html).toContain('全部已归档');
+    expect(html).toContain('最近 50 条');
+    expect(html).toContain('仅未归类');
+    expect(html).toContain('5 条已有建议');
+    expect(html).toContain('data-action="organize-start" data-scope="all"');
+    expect(html).toContain('data-action="organize-start" data-scope="unclassified"');
+  });
+
+  it('only offers existing suggestions when AI is unavailable', () => {
+    const html = organizeIntroHtml({
+      counts: { all: 7, recent: 7, unclassified: 7, pending: 2 },
+      aiReady: false,
+    });
+
+    expect(html).toContain('AI 还没有配置或启用');
+    expect(html).toContain('data-action="organize-start" data-scope="pending"');
+    expect(html).toContain('继续确认 2 条已有建议');
+    expect(html).not.toContain('data-action="organize-start" data-scope="all"');
+    expect(html).toContain('data-action="organize-settings"');
+  });
+});
+
+describe('organizeCardHtml', () => {
+  const nodes = [makeNode({ id: 'tech', name: '技术' })];
+
+  it('shows an actionable suggestion with existing path', () => {
+    const html = organizeCardHtml({
+      entry: makeEntry({
+        id: 'e1',
+        title: '<b>待整理</b>',
+        status: 'archived',
+        nodeId: null,
+        aiNodeSuggestion: { path: ['技术'], confidence: 0.74, reason: '同主题' },
+      }),
+      nodes,
+      paths: ['技术'],
+      position: 1,
+      total: 3,
+      accepted: 0,
+      skipped: 0,
+      failed: 0,
+      busy: false,
+      error: null,
+    });
+
+    expect(html).toContain('第 1 / 3 条');
+    expect(html).toContain('&lt;b&gt;待整理');
+    expect(html).toContain('74% 把握');
+    expect(html).toContain('同主题');
+    expect(html).toContain('data-action="organize-accept">接受建议');
+    expect(html).toContain('data-action="organize-skip"');
+    expect(html).toContain('data-action="organize-choose"');
+    expect(html).toContain('data-action="organize-pause"');
+    expect(html).toContain('<option value="tech">技术</option>');
+  });
+
+  it('disables accept when the suggested path does not exist', () => {
+    const html = organizeCardHtml({
+      entry: makeEntry({
+        id: 'e2',
+        status: 'archived',
+        nodeId: null,
+        aiNodeSuggestion: { path: ['新领域'], confidence: 0.5, reason: '' },
+      }),
+      nodes,
+      paths: ['技术'],
+      position: 2,
+      total: 3,
+      accepted: 1,
+      skipped: 0,
+      failed: 0,
+      busy: false,
+      error: '先改选一个节点',
+    });
+
+    expect(html).toContain('路径还不存在');
+    expect(html).toContain('data-action="organize-accept" disabled');
+    expect(html).toContain('先改选一个节点');
+  });
+
+  it('shows the AI busy state', () => {
+    const html = organizeCardHtml({
+      entry: makeEntry({ id: 'e3', status: 'archived', nodeId: null }),
+      nodes,
+      paths: [],
+      position: 1,
+      total: 2,
+      accepted: 0,
+      skipped: 0,
+      failed: 0,
+      busy: true,
+      error: null,
+    });
+    expect(html).toContain('AI 正在整理这一条');
+    expect(html).toContain('data-action="organize-pause"');
+  });
+});
+
+describe('organizeSummaryHtml', () => {
+  it('lists failures escaped and offers a retry', () => {
+    const html = organizeSummaryHtml({
+      total: 10,
+      accepted: 6,
+      skipped: 2,
+      failures: [{ title: '<img src=x>', message: '<script>bad</script>' }],
+    });
+
+    expect(html).toContain('已归类 6');
+    expect(html).toContain('失败 1');
+    expect(html).not.toContain('<script>bad</script>');
+    expect(html).toContain('&lt;script&gt;bad');
+    expect(html).toContain('data-action="organize-retry"');
+    expect(html).toContain('data-action="organize-close"');
   });
 });

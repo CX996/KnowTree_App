@@ -2,9 +2,9 @@ import './style.css';
 import { mountCompanion, type Companion } from './companion/pet';
 import { localDateKey } from './core/date';
 import { filterInbox, type InboxFilter } from './core/items';
-import { KnowTreeService } from './core/service';
+import { KnowTreeService, type OrganizeScope } from './core/service';
 import { TreeService } from './core/tree';
-import type { Node, Settings, Stats } from './core/types';
+import type { Entry, Node, Settings, Stats } from './core/types';
 import { enrichEntry, fetchAiStatus, type AiStatus } from './platform/ai-client';
 import {
   clearAiConfig,
@@ -34,12 +34,13 @@ import {
 } from './views/archive';
 import { captureFormHtml } from './views/capture';
 import { inboxView } from './views/inbox';
+import { organizeCardHtml, organizeIntroHtml, organizeSummaryHtml } from './views/organize';
 import { cardSlot, reviewView } from './views/review';
 import { buildSettingsPatch, settingsView, type SettingsPage } from './views/settings';
 import { deleteNodeFormHtml, nodeDrawerHtml, nodeFormHtml, treePageHtml } from './views/tree';
 
 type Route = 'inbox' | 'tree' | 'review' | 'settings';
-type SheetMode = 'detail' | 'edit' | 'capture' | 'archive' | 'node' | 'node-form';
+type SheetMode = 'detail' | 'edit' | 'capture' | 'archive' | 'node' | 'node-form' | 'organize';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('页面缺少 #app 容器');
@@ -68,6 +69,25 @@ let aiConfig: AiConfigView | null = null;
 let aiError: string | null = null;
 let settingsPage: SettingsPage = 'root';
 const fetching = new Set<string>();
+
+interface OrganizeFailure {
+  entry: Entry;
+  message: string;
+}
+
+interface OrganizeState {
+  queue: Entry[];
+  total: number;
+  index: number;
+  accepted: number;
+  skipped: number;
+  failures: OrganizeFailure[];
+  attempted: Set<string>;
+  busy: boolean;
+  error: string | null;
+}
+
+let organize: OrganizeState | null = null;
 const aiRunning = new Set<string>();
 
 function svc(): KnowTreeService {
@@ -343,6 +363,7 @@ function closeSheet(): void {
   sheetMode = null;
   detailId = null;
   activeNodeId = null;
+  organize = null;
   if (wasCapture) refreshCompanion();
 }
 
@@ -412,6 +433,173 @@ async function openNodeForm(input: {
     }),
     'node-form',
   );
+}
+
+function organizeText(entry: Entry): string {
+  const summary = entry.aiSummary?.trim();
+  return summary ? summary : entry.content.slice(0, 6000);
+}
+
+async function openOrganize(): Promise<void> {
+  const [all, unclassified, settings] = await Promise.all([
+    svc().listForOrganize('all'),
+    svc().listForOrganize('unclassified'),
+    svc().getSettings(),
+  ]);
+  if (!aiStatus) await loadAiStatus();
+  openSheet(
+    organizeIntroHtml({
+      counts: {
+        all: all.length,
+        recent: Math.min(50, all.length),
+        unclassified: unclassified.length,
+        pending: unclassified.filter((entry) => entry.aiNodeSuggestion !== null).length,
+      },
+      aiReady: aiStatus?.configured === true && settings.aiEnabled,
+    }),
+    'organize',
+  );
+}
+
+async function startOrganize(scope: OrganizeScope | 'pending'): Promise<void> {
+  const raw = await svc().listForOrganize(scope === 'pending' ? 'all' : scope);
+  const selected = scope === 'pending'
+    ? raw.filter((entry) => entry.aiNodeSuggestion !== null)
+    : raw;
+  const queue = selected.filter((entry) => entry.nodeId === null);
+  const needsAi = queue.some((entry) => entry.aiNodeSuggestion === null);
+
+  if (needsAi) {
+    const settings = await svc().getSettings();
+    if (!settings.aiEnabled) {
+      toast('先在设置里启用 AI 整理');
+      return;
+    }
+    if (!(await ensureAiConsent())) return;
+  }
+
+  organize = {
+    queue,
+    total: queue.length,
+    index: 0,
+    accepted: 0,
+    skipped: selected.length - queue.length,
+    failures: [],
+    attempted: new Set(),
+    busy: false,
+    error: null,
+  };
+  openSheet('<p class="settings-group__hint">正在准备整理…</p>', 'organize');
+  await showOrganizeStep();
+}
+
+async function renderOrganizeSheet(): Promise<void> {
+  const state = organize;
+  if (!state) return;
+  const entry = state.queue[state.index];
+  if (!entry) {
+    renderOrganizeSummary();
+    return;
+  }
+  const [nodes, paths] = await Promise.all([treeSvc().listNodes(), treeSvc().listPaths()]);
+  if (state !== organize) return;
+  const panel = sheetPanel();
+  if (!panel) return;
+  panel.innerHTML = organizeCardHtml({
+    entry,
+    nodes,
+    paths,
+    position: state.index + 1,
+    total: state.total,
+    accepted: state.accepted,
+    skipped: state.skipped,
+    failed: state.failures.length,
+    busy: state.busy,
+    error: state.error,
+  });
+}
+
+function renderOrganizeSummary(): void {
+  const state = organize;
+  if (!state) return;
+  const panel = sheetPanel();
+  if (!panel) return;
+  panel.innerHTML = organizeSummaryHtml({
+    total: state.total,
+    accepted: state.accepted,
+    skipped: state.skipped,
+    failures: state.failures.map((failure) => ({
+      title: failure.entry.title,
+      message: failure.message,
+    })),
+  });
+}
+
+async function showOrganizeStep(): Promise<void> {
+  const state = organize;
+  if (!state) return;
+
+  while (state.index < state.queue.length) {
+    const queued = state.queue[state.index];
+    if (!queued) {
+      state.index += 1;
+      continue;
+    }
+    const fresh = await svc().getEntry(queued.id);
+    if (!fresh) {
+      state.index += 1;
+      continue;
+    }
+    if (fresh.nodeId !== null) {
+      state.skipped += 1;
+      state.index += 1;
+      continue;
+    }
+    state.queue[state.index] = fresh;
+
+    if (!fresh.aiNodeSuggestion && !state.attempted.has(fresh.id)) {
+      state.attempted.add(fresh.id);
+      state.busy = true;
+      state.error = null;
+      await renderOrganizeSheet();
+      try {
+        const result = await enrichEntry({
+          title: fresh.title,
+          text: organizeText(fresh),
+          sourceType: fresh.sourceType,
+          tree: await treeSvc().listPaths(),
+        });
+        const updated = await svc().applyAiResult(
+          fresh.id,
+          result.enrichment,
+          result.model,
+          result.mode,
+        );
+        state.queue[state.index] = updated;
+      } catch (error) {
+        const message = errorMessage(error, 'AI 整理失败');
+        state.failures.push({ entry: fresh, message });
+        try {
+          await svc().markAiError(fresh.id, message);
+        } catch {
+          // 条目可能在整理期间被删除。
+        }
+        state.index += 1;
+      } finally {
+        state.busy = false;
+      }
+      if (state.index >= state.queue.length) break;
+      if (!state.queue[state.index]?.aiNodeSuggestion) continue;
+    }
+
+    if (state.index < state.queue.length) {
+      await renderOrganizeSheet();
+      return;
+    }
+  }
+
+  state.busy = false;
+  renderOrganizeSummary();
 }
 
 async function openEdit(id: string): Promise<void> {
@@ -718,6 +906,142 @@ async function handleAction(
       openSheet(archiveDecisionHtml(entry, nodes), 'archive');
       return;
     }
+    case 'organize-open':
+      await openOrganize();
+      return;
+    case 'organize-start': {
+      const scope = element?.dataset.scope;
+      if (
+        scope === 'all'
+        || scope === 'recent'
+        || scope === 'unclassified'
+        || scope === 'pending'
+      ) {
+        await startOrganize(scope);
+      }
+      return;
+    }
+    case 'organize-accept': {
+      const state = organize;
+      const entry = state?.queue[state.index];
+      if (!state || !entry) return;
+      const suggestion = entry.aiNodeSuggestion;
+      if (!suggestion) {
+        state.error = '这一条没有 AI 建议，请改选节点或跳过';
+        await renderOrganizeSheet();
+        return;
+      }
+      const fresh = await svc().getEntry(entry.id);
+      if (!fresh) {
+        state.index += 1;
+        await showOrganizeStep();
+        return;
+      }
+      if (fresh.nodeId !== null) {
+        state.skipped += 1;
+        state.index += 1;
+        await showOrganizeStep();
+        return;
+      }
+      const paths = await treeSvc().listPaths();
+      if (!paths.includes(suggestion.path.join(' / '))) {
+        state.error = '建议路径还不存在，请先改选已有节点';
+        await renderOrganizeSheet();
+        return;
+      }
+      try {
+        const node = await treeSvc().ensurePath(suggestion.path);
+        await treeSvc().assignEntry(entry.id, node.id);
+        state.accepted += 1;
+        state.index += 1;
+        state.error = null;
+        await showOrganizeStep();
+      } catch (error) {
+        state.error = errorMessage(error, '放入节点失败');
+        await renderOrganizeSheet();
+      }
+      return;
+    }
+    case 'organize-choose': {
+      const state = organize;
+      const entry = state?.queue[state.index];
+      if (!state || !entry) return;
+      const select = sheetPanel()?.querySelector<HTMLSelectElement>('select[name="organizeNodeId"]');
+      const nodeId = select?.value ?? '';
+      if (!nodeId) {
+        state.error = '先选择一个节点';
+        await renderOrganizeSheet();
+        return;
+      }
+      try {
+        const fresh = await svc().getEntry(entry.id);
+        if (!fresh) {
+          state.index += 1;
+          await showOrganizeStep();
+          return;
+        }
+        if (fresh.nodeId !== null) {
+          state.skipped += 1;
+          state.index += 1;
+          await showOrganizeStep();
+          return;
+        }
+        await treeSvc().assignEntry(entry.id, nodeId);
+        state.accepted += 1;
+        state.index += 1;
+        state.error = null;
+        await showOrganizeStep();
+      } catch (error) {
+        state.error = errorMessage(error, '放入节点失败');
+        await renderOrganizeSheet();
+      }
+      return;
+    }
+    case 'organize-skip': {
+      const state = organize;
+      if (!state) return;
+      state.index += 1;
+      state.error = null;
+      await showOrganizeStep();
+      return;
+    }
+    case 'organize-pause': {
+      const state = organize;
+      if (!state) return;
+      organize = null;
+      closeSheet();
+      toast('已暂停整理，AI 建议已保留');
+      treeMode = 'tree';
+      await render().catch(showFatal);
+      return;
+    }
+    case 'organize-retry': {
+      const state = organize;
+      if (!state || state.failures.length === 0) return;
+      const failures = state.failures;
+      state.queue = failures.map((failure) => failure.entry);
+      state.total = state.queue.length;
+      state.index = 0;
+      state.failures = [];
+      state.error = null;
+      for (const failure of failures) state.attempted.delete(failure.entry.id);
+      await showOrganizeStep();
+      return;
+    }
+    case 'organize-close': {
+      organize = null;
+      closeSheet();
+      treeMode = 'tree';
+      await go('tree');
+      return;
+    }
+    case 'organize-settings':
+      organize = null;
+      closeSheet();
+      await go('settings');
+      settingsPage = 'ai';
+      await render().catch(showFatal);
+      return;
     case 'discard': {
       if (!id) return;
       const entry = await svc().getEntry(id);
@@ -1283,6 +1607,7 @@ async function bootstrap(): Promise<void> {
     sheetRequest += 1;
     sheetMode = null;
     detailId = null;
+    organize = null;
     const panel = sheetPanel();
     if (panel) panel.innerHTML = '';
     if (wasCapture) refreshCompanion();

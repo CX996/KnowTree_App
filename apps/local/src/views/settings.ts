@@ -241,6 +241,10 @@ function aiPage(input: SettingsViewInput): string {
           <span class="settings-row__label">重新检查配置</span>
           <span class="settings-row__chevron" aria-hidden="true">›</span>
         </button>
+        <button class="settings-row" type="button" data-action="organize-open">
+          <span class="settings-row__label">整理已有档案</span>
+          <span class="settings-row__chevron" aria-hidden="true">›</span>
+        </button>
       </section>
       ${aiError ? `<p class="settings-error">${escapeHtml(aiError)}</p>` : ''}
       <p class="settings-group__hint">${desktop ? 'AI 不会自动改状态；摘要、标签和建议都只是参考。' : '网页版通过本地代理的环境变量配置 AI；桌面版可在这里填写 Key。'}</p>
