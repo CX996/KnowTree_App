@@ -18,8 +18,9 @@ import { getJob, listJobs } from '../lib/task.js';
 import { getSupabaseClient } from '../storage/database/supabase-client.js';
 import { scheduleBackgroundTask } from '../lib/background.js';
 import { DocumentImportError, parseDocument } from '../services/document-import.js';
-import { EMBEDDING_DIM, isAiConfigured, testAiConnection } from '../services/ai.js';
+import { EMBEDDING_DIM, enrichContent, isAiConfigured, testAiConnection } from '../services/ai.js';
 import { AppError } from '../lib/errors.js';
+import { parseContractAiInput, toContractAiEnrichment } from '../contract/mapping.js';
 import type { NextFunction, Request, Response } from 'express';
 
 // 包装异步 handler，统一错误处理
@@ -199,6 +200,36 @@ r.patch('/ai/preferences', h(async (req, res) => {
 
 r.post('/ai/test', h(async (_req, res) => {
   res.json(await testAiConnection());
+}));
+
+r.post('/ai/enrich', h(async (req, res) => {
+  const input = parseContractAiInput(req.body);
+  const categories = Array.from(
+    new Map(input.tree.map((path) => {
+      const segments = path.split('/').map((part) => part.trim()).filter(Boolean);
+      const name = segments.at(-1) ?? path;
+      return [name, { id: `tree-${name}`, name, description: path }] as const;
+    })).values(),
+  );
+  const result = await enrichContent({
+    title: input.title,
+    content: input.text,
+    categories,
+    allowTitle: false,
+    allowSummary: true,
+    allowClassification: true,
+  });
+  if (result.error) {
+    const code = result.error.code;
+    const status = code === 'AI_TIMEOUT' ? 504 : 502;
+    const message = code === 'AI_TIMEOUT'
+      ? 'AI 响应超时，请稍后重试'
+      : code === 'AI_INVALID_RESPONSE'
+        ? 'AI 返回格式无效，请重试'
+        : 'AI 服务暂时不可用，请稍后重试';
+    throw new AppError(code, status, message, { retryable: true });
+  }
+  res.json(toContractAiEnrichment(result, input));
 }));
 
 // 旧入口曾立即删除账号，保留路径但拒绝，避免旧客户端误删数据。

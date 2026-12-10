@@ -5,6 +5,24 @@ import type { Category } from '../types/index.js';
 
 const CATEGORY_SELECT = 'id,user_id,name,description,parent_id,icon,deleted_at,created_at,updated_at';
 
+export const CATEGORY_MAX_DEPTH = 3;
+
+export type ParentChainProblem = 'missing' | 'cycle' | 'depth';
+
+/**
+ * 父链从父分类向上数：1 = 父分类是根，2 = 二级，3 = 三级。
+ * 父链达到 3 时，再加一级就是第 4 级，必须拒绝。
+ */
+export function parentChainProblem(
+  chainLength: number,
+  containsMoving: boolean,
+): ParentChainProblem | null {
+  if (chainLength === 0) return 'missing';
+  if (containsMoving) return 'cycle';
+  if (chainLength >= CATEGORY_MAX_DEPTH) return 'depth';
+  return null;
+}
+
 export async function listCategories(userId: string): Promise<Category[]> {
   const client = getSupabaseClient();
   const { data, error } = await client
@@ -86,7 +104,7 @@ export async function updateCategory(
     if (nextParent === id) {
       throw new AppError('VALIDATION_FAILED', 400, '分类不能以自身作为父级');
     }
-    await assertValidParent(userId, nextParent);
+    await assertValidParent(userId, nextParent, id);
     if (nextParent) {
       const { count, error } = await client
         .from('categories')
@@ -186,17 +204,43 @@ function normalizeCategoryName(name: string): string {
   return value;
 }
 
-async function assertValidParent(userId: string, parentId: string | null): Promise<void> {
+async function categoryChain(userId: string, id: string): Promise<Category[]> {
+  const chain: Category[] = [];
+  const seen = new Set<string>();
+  let current = await getCategory(userId, id);
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    chain.push(current);
+    if (chain.length > CATEGORY_MAX_DEPTH) break;
+    current = current.parent_id ? await getCategory(userId, current.parent_id) : null;
+  }
+  return chain;
+}
+
+async function assertValidParent(
+  userId: string,
+  parentId: string | null,
+  movingId?: string,
+): Promise<void> {
   if (!parentId) return;
-  const parent = await getCategory(userId, parentId);
-  if (!parent) {
+  const chain = await categoryChain(userId, parentId);
+  const problem = parentChainProblem(
+    chain.length,
+    Boolean(movingId && chain.some((category) => category.id === movingId)),
+  );
+  if (problem === 'missing') {
     throw new AppError('VALIDATION_FAILED', 400, '父分类不存在', {
       fields: { parent_id: '请选择有效的父分类' },
     });
   }
-  if (parent.parent_id) {
-    throw new AppError('VALIDATION_FAILED', 400, '分类最多两级，不能在子分类下继续创建', {
-      fields: { parent_id: '子分类下不能再创建子分类' },
+  if (problem === 'cycle') {
+    throw new AppError('VALIDATION_FAILED', 400, '分类不能移动到自己的子分类下', {
+      fields: { parent_id: '不能选择自身或子分类作为父级' },
+    });
+  }
+  if (problem === 'depth') {
+    throw new AppError('VALIDATION_FAILED', 400, '分类最多三级，不能在三级分类下继续创建', {
+      fields: { parent_id: '三级分类下不能再创建子分类' },
     });
   }
 }

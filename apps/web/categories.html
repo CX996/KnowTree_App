@@ -23,7 +23,7 @@
       <button class="btn btn-primary" id="addCategory" type="button">新建分类</button>
     </header>
 
-    <p class="manage-intro">分类最多两级，支持主分类和二级分类。分类下还有知识或子分类时不能删除，也不会连带移动或删除知识。</p>
+    <p class="manage-intro">分类最多三级，支持主分类、二级分类和三级分类。分类下还有知识或子分类时不能删除，也不会连带移动或删除知识。</p>
     <div id="categoryError" class="error-slot" aria-live="polite"></div>
     <section class="category-board" id="categoryList" aria-live="polite"></section>
     <div class="empty" id="categoryEmpty" hidden>还没有分类，先建立一个主分类。</div>
@@ -66,7 +66,8 @@
       return categories.filter(function (category) { return category.parent_id === id; });
     }
 
-    function categoryNode(category, child) {
+    function categoryNode(category, depth) {
+      var child = depth > 0;
       return (
         '<div class="category-node' + (child ? ' category-node--child' : '') + '" data-category-id="' + esc(category.id) + '">' +
           '<span class="category-glyph" aria-hidden="true">' + (child ? '└' : '🌿') + '</span>' +
@@ -75,7 +76,7 @@
             '<p>' + esc(category.description || (child ? '子分类' : '主分类')) + '</p>' +
           '</div>' +
           '<div class="category-actions">' +
-            (child ? '' : '<button class="mini-btn" type="button" data-category-action="add-child" data-id="' + esc(category.id) + '">加子类</button>') +
+            (depth < 2 ? '<button class="mini-btn" type="button" data-category-action="add-child" data-id="' + esc(category.id) + '">加子类</button>' : '') +
             '<button class="mini-btn" type="button" data-category-action="edit" data-id="' + esc(category.id) + '">编辑</button>' +
             '<button class="mini-btn category-delete" type="button" data-category-action="delete" data-id="' + esc(category.id) + '">删除</button>' +
           '</div>' +
@@ -83,20 +84,51 @@
       );
     }
 
+    function depthOf(category) {
+      var byId = {};
+      categories.forEach(function (item) { byId[item.id] = item; });
+      var depth = 0;
+      var current = category;
+      var guard = 0;
+      while (current && current.parent_id && guard < 6) {
+        current = byId[current.parent_id];
+        depth += 1;
+        guard += 1;
+      }
+      return depth;
+    }
+
+    function descendantsOf(id) {
+      var result = [];
+      var queue = [id];
+      var seen = {};
+      seen[id] = true;
+      while (queue.length) {
+        var parentId = queue.shift();
+        childrenOf(parentId).forEach(function (child) {
+          if (seen[child.id]) return;
+          seen[child.id] = true;
+          result.push(child.id);
+          queue.push(child.id);
+        });
+      }
+      return result;
+    }
+
+    function branch(category, depth) {
+      var children = childrenOf(category.id);
+      return categoryNode(category, depth) +
+        (children.length
+          ? '<div class="category-children">' + children.map(function (child) {
+              return branch(child, depth + 1);
+            }).join('') + '</div>'
+          : '');
+    }
+
     function render() {
       var roots = topLevel();
       board.innerHTML = roots.map(function (root) {
-        var children = childrenOf(root.id);
-        return (
-          '<article class="category-group">' +
-            categoryNode(root, false) +
-            (children.length
-              ? '<div class="category-children">' + children.map(function (child) {
-                  return categoryNode(child, true);
-                }).join('') + '</div>'
-              : '') +
-          '</article>'
-        );
+        return '<article class="category-group">' + branch(root, 0) + '</article>';
       }).join('');
       empty.hidden = roots.length > 0;
     }
@@ -114,13 +146,30 @@
       }
     }
 
+    function orderedCategories() {
+      var ordered = [];
+      function walk(parentId) {
+        childrenOf(parentId).forEach(function (category) {
+          ordered.push(category);
+          walk(category.id);
+        });
+      }
+      walk(null);
+      return ordered;
+    }
+
     function optionsMarkup(selectedParent, excludedId) {
-      return '<option value="">主分类</option>' + topLevel()
-        .filter(function (item) { return item.id !== excludedId; })
-        .map(function (item) {
-          return '<option value="' + esc(item.id) + '"' +
-            (selectedParent === item.id ? ' selected' : '') + '>' + esc(item.name) + '</option>';
-        }).join('');
+      var blocked = excludedId ? descendantsOf(excludedId) : [];
+      var options = orderedCategories().filter(function (category) {
+        return category.id !== excludedId
+          && blocked.indexOf(category.id) === -1
+          && depthOf(category) < 2;
+      }).map(function (category) {
+        return '<option value="' + esc(category.id) + '"' +
+          (selectedParent === category.id ? ' selected' : '') + '>' +
+          (depthOf(category) ? '└ ' : '') + esc(category.name) + '</option>';
+      }).join('');
+      return '<option value="">主分类</option>' + options;
     }
 
     function openEditor(category, parentId) {
