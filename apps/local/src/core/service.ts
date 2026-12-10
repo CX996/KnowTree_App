@@ -18,6 +18,7 @@ import type { Repository } from './repository';
 import type {
   CaptureInput,
   Entry,
+  EntryStatus,
   ImportResult,
   Review,
   ReviewStatus,
@@ -193,6 +194,28 @@ export class KnowTreeService {
     return [...entries]
       .sort((left, right) => right.savedAt.localeCompare(left.savedAt))
       .slice(0, 200);
+  }
+
+  /** 契约层查询：状态、节点、关键字、分页都在这里收敛，最多返回 200 条。 */
+  async queryEntries(filter: {
+    status?: EntryStatus;
+    nodeId?: string | null;
+    query?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<Entry[]> {
+    const entries = await this.repo.listEntries({
+      statuses: filter.status ? [filter.status] : undefined,
+      text: filter.query,
+    });
+    const filtered = Object.hasOwn(filter, 'nodeId')
+      ? entries.filter((entry) => entry.nodeId === filter.nodeId)
+      : entries;
+    const offset = Math.max(0, Math.floor(filter.offset ?? 0));
+    const limit = Math.min(200, Math.max(0, Math.floor(filter.limit ?? 200)));
+    return [...filtered]
+      .sort((left, right) => right.savedAt.localeCompare(left.savedAt))
+      .slice(offset, offset + limit);
   }
 
   async getEntry(id: string): Promise<Entry | null> {
