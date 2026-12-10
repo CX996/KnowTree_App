@@ -46,7 +46,10 @@ pub async fn ai_test(
         .filter(|value| !value.is_empty());
     let key = match provided_key.as_deref() {
         Some(value) => value.to_string(),
-        None => config::read_key()?.ok_or_else(|| "还没有保存 API Key".to_string())?,
+        None => {
+            config::ensure_config_readable(&app)?;
+            config::read_key()?.ok_or_else(|| "还没有保存 API Key".to_string())?
+        }
     };
 
     client::test_connection(&base_url, &model, &key).await?;

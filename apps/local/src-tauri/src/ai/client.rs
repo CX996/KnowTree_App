@@ -22,7 +22,9 @@ pub async fn test_connection(base_url: &str, model: &str, api_key: &str) -> Resu
         .send()
         .await
         .map_err(|error| {
-            if error.is_timeout() {
+            let timeout = error.is_timeout();
+            let error = error.without_url();
+            if timeout {
                 "连接超时，请检查 Base URL 与网络".to_string()
             } else {
                 format!("无法连接 AI 接口：{error}")

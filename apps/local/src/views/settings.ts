@@ -178,7 +178,7 @@ function aiPage(input: SettingsViewInput): string {
   const keyPlaceholder = config?.configured
     ? `已保存 ${config.maskedKey ?? '****'}，留空表示不修改`
     : 'sk-...';
-  const configForm = desktop
+  const configForm = desktop && config
     ? `<form class="settings-list" data-form="ai-config">
       <section class="settings-group">
         <label class="settings-control settings-control--stack">

@@ -69,6 +69,20 @@ fn write_config(path: &Path, config: &AiConfigFile) -> Result<(), String> {
     fs::write(path, text).map_err(|error| format!("无法写入 AI 配置：{error}"))
 }
 
+fn config_file_state(path: &Path) -> Result<(), String> {
+    match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str::<AiConfigFile>(&text)
+            .map(|_| ())
+            .map_err(|_| "AI 配置文件损坏，请重新填写 API Key 后保存，或清除 Key".to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("无法读取 AI 配置：{error}")),
+    }
+}
+
+pub fn ensure_config_readable(app: &AppHandle) -> Result<(), String> {
+    config_file_state(&config_path(app)?)
+}
+
 fn normalize(mut config: AiConfigFile) -> AiConfigFile {
     let base_url = config.base_url.trim().trim_end_matches('/');
     config.base_url = if base_url.is_empty() {
@@ -90,35 +104,33 @@ pub fn validate_base_url(value: &str) -> Result<String, String> {
     if trimmed.is_empty() {
         return Err("Base URL 不能为空".to_string());
     }
-    let scheme = if trimmed.starts_with("https://") {
-        "https"
-    } else if trimmed.starts_with("http://") {
-        "http"
-    } else {
-        return Err("Base URL 必须以 https:// 开头".to_string());
-    };
     if trimmed.chars().any(char::is_whitespace) {
         return Err("Base URL 不能包含空格".to_string());
     }
     if trimmed.len() > 500 {
         return Err("Base URL 过长".to_string());
     }
-    let rest = trimmed
-        .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or_default();
-    let authority = rest.split('/').next().unwrap_or_default();
-    let host = authority
-        .rsplit('@')
-        .next()
-        .unwrap_or(authority)
-        .split(':')
-        .next()
-        .unwrap_or_default();
-    if host.is_empty() {
-        return Err("Base URL 缺少主机名".to_string());
+    let url = reqwest::Url::parse(trimmed)
+        .map_err(|_| "Base URL 格式不正确，必须以 https:// 开头".to_string())?;
+    let scheme = url.scheme();
+    if scheme != "https" && scheme != "http" {
+        return Err("Base URL 必须以 https:// 开头".to_string());
     }
-    if scheme == "http" && host != "localhost" && host != "127.0.0.1" {
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Base URL 不能包含用户名或密码".to_string());
+    }
+    if url.query().is_some() {
+        return Err("Base URL 不能包含查询参数".to_string());
+    }
+    if url.fragment().is_some() {
+        return Err("Base URL 不能包含片段".to_string());
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| "Base URL 缺少主机名".to_string())?;
+    let local_host =
+        host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]";
+    if scheme == "http" && !local_host {
         return Err("只允许 https://，本地地址可使用 http://localhost 或 http://127.0.0.1".to_string());
     }
     Ok(trimmed.to_string())
@@ -184,8 +196,25 @@ fn view(config: &AiConfigFile, key: Option<&str>) -> AiConfigView {
     }
 }
 
+fn next_last_tested(
+    previous: &AiConfigFile,
+    base_url: &str,
+    model: &str,
+    key_changed: bool,
+) -> Option<String> {
+    if key_changed || previous.base_url != base_url || previous.model != model {
+        None
+    } else {
+        previous.last_tested_at.clone()
+    }
+}
+
 pub fn load(app: &AppHandle) -> Result<AiConfigView, String> {
-    let config = read_config(&config_path(app)?);
+    let path = config_path(app)?;
+    if config_file_state(&path).is_err() {
+        return Ok(view(&AiConfigFile::default(), None));
+    }
+    let config = read_config(&path);
     let key = read_key()?;
     Ok(view(&config, key.as_deref()))
 }
@@ -199,28 +228,45 @@ pub fn save(
     let base_url = validate_base_url(base_url)?;
     let model = validate_model(model)?;
     let path = config_path(app)?;
+    let provided = api_key.map(str::trim).filter(|value| !value.is_empty());
+    if provided.is_none() {
+        config_file_state(&path)?;
+    }
     let previous = read_config(&path);
+    let previous_key = read_key()?;
 
-    if let Some(secret) = api_key.map(str::trim).filter(|value| !value.is_empty()) {
+    if let Some(secret) = provided {
         write_key(secret)?;
     }
 
+    let last_tested_at = next_last_tested(&previous, &base_url, &model, provided.is_some());
     let config = AiConfigFile {
         base_url,
         model,
-        last_tested_at: previous.last_tested_at,
+        last_tested_at,
     };
-    write_config(&path, &config)?;
+    if let Err(error) = write_config(&path, &config) {
+        if provided.is_some() {
+            let restored = match previous_key.as_deref() {
+                Some(secret) => write_key(secret),
+                None => clear_key(),
+            };
+            if restored.is_err() {
+                return Err(format!("{error}；同时无法恢复原 API Key，请重新配置"));
+            }
+        }
+        return Err(error);
+    }
     let key = read_key()?;
     Ok(view(&config, key.as_deref()))
 }
 
 pub fn clear(app: &AppHandle) -> Result<AiConfigView, String> {
-    clear_key()?;
     let path = config_path(app)?;
     let mut config = read_config(&path);
     config.last_tested_at = None;
     write_config(&path, &config)?;
+    clear_key()?;
     Ok(view(&config, None))
 }
 
@@ -267,6 +313,41 @@ mod tests {
         assert!(validate_base_url("http://localhost:11434").is_ok());
         assert!(validate_base_url("http://127.0.0.1:8080/v1").is_ok());
         assert!(validate_base_url("https://example.com").is_ok());
+    }
+
+    #[test]
+    fn rejects_url_credentials_query_and_fragments() {
+        assert!(validate_base_url("https://user:pass@example.com").is_err());
+        assert!(validate_base_url("https://example.com/?a=1").is_err());
+        assert!(validate_base_url("https://example.com/#section").is_err());
+        assert!(validate_base_url("http://evil.example#@localhost").is_err());
+        assert!(validate_base_url("HTTPS://example.com").is_ok());
+        assert!(validate_base_url("http://[::1]:11434").is_ok());
+    }
+
+    #[test]
+    fn resets_last_tested_when_config_changes() {
+        let previous = AiConfigFile {
+            base_url: "https://example.com".to_string(),
+            model: "demo-model".to_string(),
+            last_tested_at: Some("2026-12-10T08:00:00Z".to_string()),
+        };
+        assert_eq!(
+            next_last_tested(&previous, "https://example.com", "demo-model", false).as_deref(),
+            Some("2026-12-10T08:00:00Z")
+        );
+        assert_eq!(
+            next_last_tested(&previous, "https://other.example", "demo-model", false),
+            None
+        );
+        assert_eq!(
+            next_last_tested(&previous, "https://example.com", "other-model", false),
+            None
+        );
+        assert_eq!(
+            next_last_tested(&previous, "https://example.com", "demo-model", true),
+            None
+        );
     }
 
     #[test]
