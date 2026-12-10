@@ -21,6 +21,7 @@ export interface NodeFormInput {
   nodes: Node[];
   parentId: string | null;
   moveTargets: Node[];
+  entryId?: string | null;
 }
 
 export function pathOf(nodes: Node[], nodeId: string): string[] {
@@ -180,9 +181,11 @@ function childCount(nodes: Node[], nodeId: string): number {
 export function nodeFormHtml(input: NodeFormInput): string {
   const isCreate = input.mode === 'create';
   const title = isCreate
-    ? input.parentId
-      ? '新建子节点'
-      : '新建一级节点'
+    ? input.entryId
+      ? '新建节点后归档'
+      : input.parentId
+        ? '新建子节点'
+        : '新建一级节点'
     : input.mode === 'rename'
       ? '重命名节点'
       : '移动节点';
@@ -213,6 +216,7 @@ export function nodeFormHtml(input: NodeFormInput): string {
     <h2>${title}</h2>
     <input type="hidden" name="mode" value="${input.mode}">
     <input type="hidden" name="id" value="${escapeHtml(input.node?.id ?? '')}">
+    <input type="hidden" name="entryId" value="${escapeHtml(input.entryId ?? '')}">
     ${parentField}
     <label class="field">
       <span>节点名称</span>
@@ -221,7 +225,49 @@ export function nodeFormHtml(input: NodeFormInput): string {
     <p class="settings-group__hint">最多 3 级；同一级不能重名。AI 建议节点也遵守这个规则。</p>
     <div class="form-actions">
       <button class="btn btn-ghost" type="button" data-action="close-sheet">取消</button>
-      <button class="btn btn-primary" type="submit">保存</button>
+      <button class="btn btn-primary" type="submit">${isCreate && input.entryId ? '新建并归档' : '保存'}</button>
+    </div>
+  </form>`;
+}
+
+export function deleteNodeFormHtml(input: {
+  node: Node;
+  nodes: Node[];
+  entryCount: number;
+}): string {
+  const parent = input.node.parentId
+    ? input.nodes.find((node) => node.id === input.node.parentId) ?? null
+    : null;
+  const moveChoices = input.entryCount
+    ? `<p class="settings-group__hint">${input.entryCount} 条条目不会删除，选择它们的新位置：</p>
+      ${
+        parent
+          ? `<label class="archive-choice">
+              <input type="radio" name="moveEntriesTo" value="parent" checked>
+              <span class="archive-choice__body">
+                <strong>移到「${escapeHtml(parent.name)}」</strong>
+                <small>放进上一级节点</small>
+              </span>
+            </label>`
+          : ''
+      }
+      <label class="archive-choice">
+        <input type="radio" name="moveEntriesTo" value="unclassified"${parent ? '' : ' checked'}>
+        <span class="archive-choice__body">
+          <strong>移到未归类</strong>
+          <small>条目保留，之后再整理</small>
+        </span>
+      </label>`
+    : `<p class="settings-group__hint">这个节点下没有条目，删除后不可恢复。</p>
+      <input type="hidden" name="moveEntriesTo" value="unclassified">`;
+
+  return `<form class="edit-form" data-form="delete-node">
+    <h2>删除节点「${escapeHtml(input.node.name)}」</h2>
+    <input type="hidden" name="id" value="${escapeHtml(input.node.id)}">
+    ${moveChoices}
+    <div class="form-actions">
+      <button class="btn btn-ghost" type="button" data-action="close-sheet">取消</button>
+      <button class="btn btn-danger" type="submit">删除节点</button>
     </div>
   </form>`;
 }

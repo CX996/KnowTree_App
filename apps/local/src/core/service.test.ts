@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryRepository } from '../storage/memory';
-import { makeEntry } from '../test/factories';
+import { makeEntry, makeNode } from '../test/factories';
 import type { AiEnrichment } from './ai';
 import { KnowTreeService, type FetchedContent } from './service';
 
@@ -90,6 +90,33 @@ describe('archive lifecycle', () => {
     expect(archived.archivedAt).not.toBeNull();
     expect(await service.listInbox()).toEqual([]);
     expect((await service.searchArchive('知识')).map((item) => item.id)).toEqual([entry.id]);
+  });
+
+  it('存档时可以指定已有节点，节点不存在则不改变条目', async () => {
+    const { repo, service } = createService();
+    await repo.putNode(makeNode({ id: 'tech', name: '技术' }));
+    const entry = await service.capture({ content: '带节点的档案' });
+
+    const archived = await service.archiveEntry(entry.id, 'tech');
+    expect(archived.status).toBe('archived');
+    expect(archived.nodeId).toBe('tech');
+
+    const other = await service.capture({ content: '另一条档案' });
+    await expect(service.archiveEntry(other.id, 'missing')).rejects.toThrow('节点不存在');
+    expect((await service.getEntry(other.id))?.status).toBe('inbox');
+  });
+
+  it('listForOrganize 支持全部、最近和仅未归类', async () => {
+    const { repo, service } = createService();
+    await repo.putNode(makeNode({ id: 'tech', name: '技术' }));
+    for (let i = 0; i < 3; i++) {
+      const entry = await service.capture({ content: `档案 ${i}` });
+      await service.archiveEntry(entry.id, i === 2 ? 'tech' : null);
+    }
+
+    expect(await service.listForOrganize('all')).toHaveLength(3);
+    expect(await service.listForOrganize('unclassified')).toHaveLength(2);
+    expect(await service.listForOrganize('recent')).toHaveLength(3);
   });
 
   it('searchArchive 排序后再截断，超过 200 条也不丢最新结果', async () => {

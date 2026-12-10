@@ -2,12 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeEntry, makeNode, makeReview, makeSettings } from '../test/factories';
 import { toast } from '../ui/format';
-import { archiveDetailHtml, archiveView, editEntryFormHtml } from './archive';
+import { archiveDecisionHtml, archiveDetailHtml, archiveView, editEntryFormHtml } from './archive';
 import { buildSettingsPatch, settingsPatchFromForm, settingsView } from './settings';
 import { inboxView } from './inbox';
 import { captureFormHtml } from './capture';
 import { cardSlot, reviewView } from './review';
-import { nodeDrawerHtml, nodeFormHtml, pathOf, treePageHtml } from './tree';
+import { deleteNodeFormHtml, nodeDrawerHtml, nodeFormHtml, pathOf, treePageHtml } from './tree';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -841,5 +841,92 @@ describe('nodeFormHtml', () => {
     expect(html).toContain('name="mode" value="move"');
     expect(html).toContain('<option value="reading"');
     expect(html).not.toContain('<option value="robot"');
+  });
+});
+
+describe('archiveDecisionHtml', () => {
+  const nodes = [
+    makeNode({ id: 'tech', name: '技术' }),
+    makeNode({ id: 'robot', name: '机器人', parentId: 'tech' }),
+  ];
+
+  it('offers the AI suggestion, an existing node and unclassified', () => {
+    const html = archiveDecisionHtml(
+      makeEntry({
+        id: 'e1',
+        status: 'inbox',
+        aiNodeSuggestion: { path: ['技术', '机器人'], confidence: 0.82, reason: '同主题' },
+      }),
+      nodes,
+    );
+
+    expect(html).toContain('data-form="archive"');
+    expect(html).toContain('AI 建议：技术 / 机器人');
+    expect(html).toContain('82% 把握');
+    expect(html).toContain('同主题');
+    expect(html).toContain('<option value="tech">技术</option>');
+    expect(html).toContain('<option value="robot">技术 / 机器人</option>');
+    expect(html).toContain('value="unclassified"');
+    expect(html).toContain('data-action="new-node-for-entry" data-id="e1"');
+  });
+
+  it('marks a missing suggestion path as new and keeps the suggestion selected', () => {
+    const html = archiveDecisionHtml(
+      makeEntry({
+        id: 'e2',
+        status: 'inbox',
+        aiNodeSuggestion: { path: ['新领域'], confidence: 0.5, reason: '新方向' },
+      }),
+      nodes,
+    );
+
+    expect(html).toContain('将新建节点');
+    expect(html).toContain('value="suggest" selected');
+  });
+});
+
+describe('deleteNodeFormHtml', () => {
+  const nodes = [
+    makeNode({ id: 'tech', name: '技术' }),
+    makeNode({ id: 'robot', name: '机器人', parentId: 'tech' }),
+  ];
+
+  it('asks where entries go when the node has entries', () => {
+    const html = deleteNodeFormHtml({
+      node: nodes[1] ?? makeNode({ id: 'robot', name: '机器人', parentId: 'tech' }),
+      nodes,
+      entryCount: 3,
+    });
+
+    expect(html).toContain('data-form="delete-node"');
+    expect(html).toContain('3 条条目不会删除');
+    expect(html).toContain('value="parent" checked');
+    expect(html).toContain('value="unclassified"');
+    expect(html).toContain('移到未归类');
+  });
+
+  it('keeps the delete simple when the node is empty', () => {
+    const html = deleteNodeFormHtml({
+      node: nodes[0] ?? makeNode({ id: 'tech', name: '技术' }),
+      nodes,
+      entryCount: 0,
+    });
+    expect(html).toContain('这个节点下没有条目');
+    expect(html).toContain('name="moveEntriesTo" value="unclassified"');
+  });
+});
+
+describe('nodeFormHtml with entry', () => {
+  it('carries the entry id through a create-then-archive flow', () => {
+    const html = nodeFormHtml({
+      mode: 'create',
+      node: null,
+      nodes: [],
+      parentId: null,
+      moveTargets: [],
+      entryId: 'e9',
+    });
+    expect(html).toContain('name="entryId" value="e9"');
+    expect(html).toContain('新建节点后归档');
   });
 });

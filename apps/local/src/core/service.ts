@@ -58,6 +58,8 @@ export interface InboxEntryPatch {
   content?: string;
 }
 
+export type OrganizeScope = 'all' | 'recent' | 'unclassified';
+
 function exportRecord(entry: Entry): Record<string, unknown> {
   return {
     id: entry.id,
@@ -196,6 +198,14 @@ export class KnowTreeService {
       .slice(0, 200);
   }
 
+  async listForOrganize(scope: OrganizeScope = 'all'): Promise<Entry[]> {
+    const entries = await this.repo.listEntries({ statuses: ['archived'] });
+    const sorted = [...entries].sort((left, right) => right.savedAt.localeCompare(left.savedAt));
+    if (scope === 'recent') return sorted.slice(0, 50);
+    if (scope === 'unclassified') return sorted.filter((entry) => entry.nodeId === null);
+    return sorted;
+  }
+
   /** 契约层查询：状态、节点、关键字、分页都在这里收敛，最多返回 200 条。 */
   async queryEntries(filter: {
     status?: EntryStatus;
@@ -228,9 +238,16 @@ export class KnowTreeService {
     return entry;
   }
 
-  async archiveEntry(id: string): Promise<Entry> {
+  async archiveEntry(id: string, nodeId: string | null = null): Promise<Entry> {
     const entry = await this.requireEntry(id);
-    const updated = archiveEntryRecord(entry, this.clock().toISOString());
+    if (entry.status === 'archived') return entry;
+    if (nodeId !== null && !(await this.repo.getNode(nodeId))) {
+      throw new Error('节点不存在');
+    }
+    const updated: Entry = {
+      ...archiveEntryRecord(entry, this.clock().toISOString()),
+      nodeId,
+    };
     await this.repo.putEntry(updated);
     return updated;
   }

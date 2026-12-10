@@ -26,6 +26,7 @@ import { openDesktopStorage, type DesktopStorage } from './storage/desktop';
 import { IndexedDbRepository } from './storage/idb';
 import { emptyState, formatBytes, toast } from './ui/format';
 import {
+  archiveDecisionHtml,
   archiveDetailHtml,
   archiveListHtml,
   archiveView,
@@ -35,10 +36,10 @@ import { captureFormHtml } from './views/capture';
 import { inboxView } from './views/inbox';
 import { cardSlot, reviewView } from './views/review';
 import { buildSettingsPatch, settingsView, type SettingsPage } from './views/settings';
-import { nodeDrawerHtml, nodeFormHtml, treePageHtml } from './views/tree';
+import { deleteNodeFormHtml, nodeDrawerHtml, nodeFormHtml, treePageHtml } from './views/tree';
 
 type Route = 'inbox' | 'tree' | 'review' | 'settings';
-type SheetMode = 'detail' | 'edit' | 'capture' | 'node' | 'node-form';
+type SheetMode = 'detail' | 'edit' | 'capture' | 'archive' | 'node' | 'node-form';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('页面缺少 #app 容器');
@@ -393,6 +394,7 @@ async function openNodeForm(input: {
   mode: 'create' | 'rename' | 'move';
   node: Node | null;
   parentId: string | null;
+  entryId?: string | null;
 }): Promise<void> {
   const nodes = await treeSvc().listNodes();
   const moveTargets =
@@ -406,6 +408,7 @@ async function openNodeForm(input: {
       nodes,
       parentId: input.parentId,
       moveTargets,
+      entryId: input.entryId ?? null,
     }),
     'node-form',
   );
@@ -659,6 +662,9 @@ async function handleAction(
     case 'new-node':
       if (id) await openNodeForm({ mode: 'create', node: null, parentId: id });
       return;
+    case 'new-node-for-entry':
+      if (id) await openNodeForm({ mode: 'create', node: null, parentId: null, entryId: id });
+      return;
     case 'edit-node': {
       if (!id) return;
       const nodes = await treeSvc().listNodes();
@@ -678,18 +684,19 @@ async function handleAction(
       const nodes = await treeSvc().listNodes();
       const node = nodes.find((item) => item.id === id);
       if (!node) return;
+      if (nodes.some((item) => item.parentId === id)) {
+        toast('先处理子节点，再删除这个节点');
+        return;
+      }
       const listing = await treeSvc().list();
-      const count = listing.entryCounts.get(id) ?? 0;
-      const confirmed = window.confirm(
-        `删除节点「${node.name}」？${count ? `\n\n${count} 条条目会回到未归类，不会删除条目。` : ''}`,
+      openSheet(
+        deleteNodeFormHtml({
+          node,
+          nodes,
+          entryCount: listing.entryCounts.get(id) ?? 0,
+        }),
+        'node-form',
       );
-      if (!confirmed) return;
-      const parentId = node.parentId;
-      await treeSvc().remove(id);
-      closeSheet();
-      await render().catch(showFatal);
-      toast('节点已删除');
-      if (parentId) await openNode(parentId);
       return;
     }
     case 'open-detail':
@@ -706,11 +713,9 @@ async function handleAction(
       return;
     case 'archive': {
       if (!id) return;
-      await svc().archiveEntry(id);
-      closeSheet();
-      toast('已存档，已进入回顾池');
-      await render().catch(showFatal);
-      companion?.celebrate();
+      const [entry, nodes] = await Promise.all([svc().getEntry(id), treeSvc().listNodes()]);
+      if (!entry) return;
+      openSheet(archiveDecisionHtml(entry, nodes), 'archive');
       return;
     }
     case 'discard': {
@@ -975,6 +980,61 @@ root.addEventListener('submit', (event) => {
     return;
   }
 
+  if (form.dataset.form === 'archive') {
+    const data = new FormData(form);
+    const id = String(data.get('id') ?? '');
+    const choice = String(data.get('nodeChoice') ?? 'unclassified');
+    if (!id) return;
+
+    void (async () => {
+      try {
+        const entry = await svc().getEntry(id);
+        if (!entry) throw new Error('条目不存在');
+        let nodeId: string | null = choice === 'unclassified' ? null : choice;
+        if (nodeId === 'suggest') {
+          if (!entry.aiNodeSuggestion) throw new Error('没有可用的 AI 建议');
+          nodeId = (await treeSvc().ensurePath(entry.aiNodeSuggestion.path)).id;
+        }
+        await svc().archiveEntry(id, nodeId);
+        closeSheet();
+        toast(nodeId ? '已存档并放入知识树' : '已存档，之后可在树里归类');
+        treeMode = 'tree';
+        await go('tree');
+        if (nodeId) await openNode(nodeId);
+        companion?.celebrate();
+      } catch (error) {
+        toast(errorMessage(error, '存档失败'));
+      }
+    })();
+    return;
+  }
+
+  if (form.dataset.form === 'delete-node') {
+    const data = new FormData(form);
+    const id = String(data.get('id') ?? '');
+    const moveEntriesTo = String(data.get('moveEntriesTo') ?? 'unclassified');
+    if (!id) return;
+
+    void (async () => {
+      try {
+        const nodes = await treeSvc().listNodes();
+        const node = nodes.find((item) => item.id === id);
+        if (!node) return;
+        const parentId = node.parentId;
+        await treeSvc().remove(id, {
+          moveEntriesTo: moveEntriesTo === 'parent' ? parentId : null,
+        });
+        closeSheet();
+        toast('节点已删除，条目已保留');
+        await render().catch(showFatal);
+        if (parentId) await openNode(parentId);
+      } catch (error) {
+        toast(errorMessage(error, '删除节点失败'));
+      }
+    })();
+    return;
+  }
+
   if (form.dataset.form === 'node') {
     const data = new FormData(form);
     const id = String(data.get('id') ?? '');
@@ -993,6 +1053,17 @@ root.addEventListener('submit', (event) => {
         } else if (mode === 'move' && id) {
           await treeSvc().move(id, parentId);
         } else {
+          return;
+        }
+        const entryId = String(data.get('entryId') ?? '');
+        if (entryId) {
+          await svc().archiveEntry(entryId, nodeId || null);
+          closeSheet();
+          toast('已新建节点并归档');
+          treeMode = 'tree';
+          await go('tree');
+          if (nodeId) await openNode(nodeId);
+          companion?.celebrate();
           return;
         }
         closeSheet();

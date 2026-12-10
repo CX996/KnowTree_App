@@ -1,4 +1,4 @@
-import type { Entry } from '../core/types';
+import type { Entry, Node } from '../core/types';
 import { escapeHtml, emptyState, formatDateTime, formatPercent } from '../ui/format';
 import {
   aiStatusLabel,
@@ -8,6 +8,7 @@ import {
   suggestionLabel,
 } from '../ui/entry-text';
 import { entryPreviewFrame } from '../ui/entry-preview';
+import { pathOf } from './tree';
 
 export interface ArchiveViewInput {
   query: string;
@@ -89,7 +90,7 @@ function detailAction(entry: Entry): string {
       : '';
   const statusAction =
     entry.status === 'inbox'
-      ? `<button class="btn btn-primary" data-action="archive" data-id="${escapeHtml(entry.id)}" type="button">存档</button>`
+      ? `<button class="btn btn-primary" data-action="archive" data-id="${escapeHtml(entry.id)}" type="button">存档并放入知识树</button>`
       : entry.status === 'discarded'
         ? `<button class="btn btn-ghost" data-action="restore" data-id="${escapeHtml(entry.id)}" type="button">撤销丢弃</button>`
         : '';
@@ -188,6 +189,50 @@ export function archiveDetailHtml(entry: Entry): string {
     <section class="detail__content">${escapeHtml(entry.content).replace(/\r?\n/g, '<br>')}</section>
     ${detailAction(entry)}
   </article>`;
+}
+
+export function archiveDecisionHtml(entry: Entry, nodes: Node[]): string {
+  const suggestion = entry.aiNodeSuggestion;
+  const suggestionPath = suggestion?.path.join(' / ') ?? '';
+  const suggestionExists = suggestion
+    ? nodes.some((node) => pathOf(nodes, node.id).join(' / ') === suggestionPath)
+    : false;
+  const suggestionOption = suggestion
+    ? `<option value="suggest" selected>AI 建议：${escapeHtml(suggestionPath)}（${formatPercent(suggestion.confidence)} 把握${
+        suggestionExists ? '' : ' · 将新建节点'
+      }${suggestion.reason ? ` · ${escapeHtml(suggestion.reason)}` : ''}）</option>`
+    : '';
+  const nodeOptions = [...nodes]
+    .sort((left, right) =>
+      pathOf(nodes, left.id).join(' / ').localeCompare(pathOf(nodes, right.id).join(' / '), 'zh-CN'),
+    )
+    .map((node) => {
+      const label = pathOf(nodes, node.id).join(' / ');
+      return `<option value="${escapeHtml(node.id)}">${escapeHtml(label)}</option>`;
+    })
+    .join('');
+
+  return `<form class="edit-form archive-decision" data-form="archive">
+    <h2>存档并放入知识树</h2>
+    <input type="hidden" name="id" value="${escapeHtml(entry.id)}">
+    ${suggestion
+      ? `<p class="settings-group__hint">AI 建议「${escapeHtml(suggestionPath)}」，默认选中；也可以改选其他节点或暂不归类。</p>`
+      : '<p class="settings-group__hint">还没有 AI 建议；可以手动选择一个节点，或先放入未归类。</p>'}
+    <label class="field">
+      <span>归档去向</span>
+      <select name="nodeChoice">
+        ${suggestionOption}
+        ${nodeOptions}
+        <option value="unclassified"${suggestion ? '' : ' selected'}>暂不归类（之后还能整理）</option>
+      </select>
+    </label>
+    <p class="settings-group__hint">AI 建议不会自动落树；点“存档”后才会写入。</p>
+    <div class="form-actions">
+      <button class="btn btn-ghost" type="button" data-action="close-sheet">取消</button>
+      <button class="btn btn-primary" type="submit">存档</button>
+    </div>
+    <button class="btn btn-quiet" type="button" data-action="new-node-for-entry" data-id="${escapeHtml(entry.id)}">新建节点后归档</button>
+  </form>`;
 }
 
 export function editEntryFormHtml(entry: Entry): string {
