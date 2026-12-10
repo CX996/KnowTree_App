@@ -1,7 +1,13 @@
+import {
+  AI_MAX_TAGS,
+  parseAiEnrichment as parseContractEnrichment,
+  sanitizeTags,
+  type AiEnrichmentDTO,
+} from '@knowtree/contract';
 import type { AiSuggestion } from './types';
 
 export const AI_MODEL = 'deepseek-flash';
-export const AI_MAX_TAGS = 5;
+export { AI_MAX_TAGS, sanitizeTags };
 export const AI_MAX_TEXT = 6_000;
 
 export type AiErrorCode =
@@ -21,73 +27,23 @@ export class AiError extends Error {
   }
 }
 
-export interface AiEnrichment {
-  summary: string;
-  tags: string[];
-  valueScore: number;
-  suggestedAction: AiSuggestion;
-  reason: string;
-  duplicateHint: string | null;
-}
+export type AiEnrichment = AiEnrichmentDTO;
 
-export interface RawAiResponse {
-  summary?: unknown;
-  tags?: unknown;
-  valueScore?: unknown;
-  suggestedAction?: unknown;
-  reason?: unknown;
-  duplicateHint?: unknown;
-}
-
-const SUGGESTIONS: readonly AiSuggestion[] = ['archive', 'review', 'discard', 'unsure'];
-
-function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
+/** 本地保留 AiError，让既有 UI 与代理的错误分支不需要改类型。 */
+export function parseAiEnrichment(value: unknown): AiEnrichment {
+  try {
+    return parseContractEnrichment(value);
+  } catch (error) {
+    throw new AiError(
+      'AI_INVALID_RESPONSE',
+      error instanceof Error ? error.message : 'AI 返回格式不正确',
+    );
+  }
 }
 
 function clip(value: string, max: number): string {
   const chars = Array.from(value);
   return chars.length > max ? chars.slice(0, max).join('') : value;
-}
-
-export function sanitizeTags(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set<string>();
-  const tags: string[] = [];
-  for (const item of value) {
-    if (typeof item !== 'string') continue;
-    const tag = clip(item.replace(/^#+/, '').trim(), 20);
-    if (!tag || seen.has(tag)) continue;
-    seen.add(tag);
-    tags.push(tag);
-    if (tags.length >= AI_MAX_TAGS) break;
-  }
-  return tags;
-}
-
-/** 解析 AI 原始返回：无效输入抛 `AI_INVALID_RESPONSE`，未知建议动作退回 `unsure`。 */
-export function parseAiEnrichment(value: unknown): AiEnrichment {
-  if (typeof value !== 'object' || value === null) {
-    throw new AiError('AI_INVALID_RESPONSE', 'AI 返回格式不正确');
-  }
-  const raw = value as RawAiResponse;
-  const summary = text(raw.summary);
-  const reason = text(raw.reason);
-  const score = typeof raw.valueScore === 'number' ? raw.valueScore : Number.NaN;
-  if (!summary || !reason || !Number.isFinite(score)) {
-    throw new AiError('AI_INVALID_RESPONSE', 'AI 返回缺少摘要、理由或价值分');
-  }
-  const suggestion = SUGGESTIONS.includes(raw.suggestedAction as AiSuggestion)
-    ? (raw.suggestedAction as AiSuggestion)
-    : 'unsure';
-  return {
-    summary: clip(summary, 300),
-    tags: sanitizeTags(raw.tags),
-    valueScore: Math.min(1, Math.max(0, score)),
-    suggestedAction: suggestion,
-    reason: clip(reason, 300),
-    duplicateHint: clip(text(raw.duplicateHint), 200) || null,
-  };
 }
 
 const TAG_RULES: Array<[RegExp, string]> = [
@@ -110,7 +66,7 @@ function mockTags(title: string, body: string): string[] {
 
 /**
  * 模拟 AI：只在没有真实 Key 时使用，结果必须由界面明确标注“模拟 AI”。
- * 它永远不改变条目状态，只给建议。
+ * 它永远不改变条目状态，只给建议；也不猜测节点。
  */
 export function mockEnrichment(input: { title: string; text: string }): AiEnrichment {
   const body = input.text.replace(/\s+/g, ' ').trim();
@@ -132,5 +88,6 @@ export function mockEnrichment(input: { title: string; text: string }): AiEnrich
         ? '内容较长，包含可复用的信息，建议存档后进入回顾。'
         : '内容有明确主题，建议存档或稍后回顾。',
     duplicateHint: null,
+    node: null,
   };
 }

@@ -35,6 +35,7 @@ function enrichment(overrides: Partial<AiEnrichment> = {}): AiEnrichment {
     suggestedAction: 'archive',
     reason: '有复用价值',
     duplicateHint: null,
+    node: null,
     ...overrides,
   };
 }
@@ -178,6 +179,26 @@ describe('AI and fetch results', () => {
     expect(updated.aiSummary).toBe('AI 摘要');
     expect(updated.aiTags).toEqual(['AI']);
     expect(updated.status).toBe('inbox');
+  });
+
+  it('写入 AI 节点建议，但不自动修改 nodeId', async () => {
+    const { repo, service } = createService();
+    const entry = await service.capture({ title: '标题', content: '正文' });
+    const updated = await service.applyAiResult(
+      entry.id,
+      enrichment({
+        node: { path: ['技术', '机器人'], confidence: 0.8, reason: '同主题' },
+      }),
+      'deepseek-flash',
+      'real',
+    );
+    expect(updated.aiNodeSuggestion).toEqual({
+      path: ['技术', '机器人'],
+      confidence: 0.8,
+      reason: '同主题',
+    });
+    expect(updated.nodeId).toBeNull();
+    expect((await repo.getEntry(entry.id))?.aiNodeSuggestion?.path).toEqual(['技术', '机器人']);
   });
 
   it('AI 错误写入条目和最近错误，不清空旧建议', async () => {

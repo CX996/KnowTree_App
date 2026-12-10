@@ -304,6 +304,7 @@ export class KnowTreeService {
       aiModel: model,
       aiUpdatedAt: timestamp,
       aiDuplicateHint: result.duplicateHint,
+      aiNodeSuggestion: result.node,
       updatedAt: timestamp,
     };
     await this.repo.putEntry(updated);

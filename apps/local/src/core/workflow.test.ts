@@ -12,6 +12,7 @@ function enrichment(overrides: Partial<AiEnrichment> = {}): AiEnrichment {
     suggestedAction: 'archive',
     reason: '有复用价值',
     duplicateHint: null,
+    node: null,
     ...overrides,
   };
 }

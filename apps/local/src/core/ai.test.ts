@@ -99,6 +99,24 @@ describe('parseAiEnrichment', () => {
     expect(Array.from(tags[0]!).length).toBe(20);
     expect(tags[0]!.length).toBe(40);
   });
+
+  it('解析节点建议；无效路径让整条响应失败', () => {
+    const value = parseAiEnrichment({
+      ...validRaw(),
+      node: { path: ['技术', '机器人'], confidence: 0.82, reason: '同主题' },
+    });
+    expect(value.node).toEqual({
+      path: ['技术', '机器人'],
+      confidence: 0.82,
+      reason: '同主题',
+    });
+    expect(parseAiEnrichment(validRaw()).node).toBeNull();
+    expect(
+      aiErrorOf(() =>
+        parseAiEnrichment({ ...validRaw(), node: { path: [], confidence: 0.5 } }),
+      ).code,
+    ).toBe('AI_INVALID_RESPONSE');
+  });
 });
 
 describe('mockEnrichment', () => {
@@ -158,5 +176,9 @@ describe('mockEnrichment', () => {
   it('英文单词内部的 ai 不会命中 AI 标签', () => {
     const value = mockEnrichment({ title: 'Note', text: 'He said the train was late today.' });
     expect(value.tags).not.toContain('AI');
+  });
+
+  it('模拟 AI 不给节点建议', () => {
+    expect(mockEnrichment({ title: '标题', text: '正文' }).node).toBeNull();
   });
 });
