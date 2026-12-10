@@ -36,7 +36,7 @@
 - 删除配置后端、手填 API Base、手填 access token 等开发者操作。
 - 保留三项主导航：知识树、知识库、我的。
 - 删除重复前端原型、旧前端 zip、过期交付报告和历史归档预览，避免多套界面并存。
-- 设计参考图保留在 `design/references/`，仅作视觉依据，不进入生产部署。
+- 设计参考图保留在 `docs/design/references/`，仅作视觉依据，不进入生产部署。
 
 明确删除项：
 
@@ -77,10 +77,10 @@
 ├─ docs/
 │  ├─ product/             # 原 01-Docs/产品
 │  ├─ design/              # 原 01-Docs/设计
+│  │  └─ references/       # 视觉参考
 │  ├─ api/                 # 原 01-Docs/接口
 │  ├─ ops/                 # 部署、环境和上线手册
 │  └─ superpowers/specs/   # 设计与实施规格
-├─ design/references/      # 只保留视觉参考
 ├─ tools/                  # 原 03-Code/mock
 ├─ scripts/                # 部署预检等可执行工具
 ├─ supabase/

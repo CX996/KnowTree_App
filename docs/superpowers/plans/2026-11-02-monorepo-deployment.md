@@ -34,7 +34,7 @@
 - Move: `01-Docs/设计/DESIGN-设计契约.md` -> `docs/design/DESIGN-设计契约.md`
 - Move: `01-Docs/设计/UI初版设计.html` -> `docs/design/UI初版设计.html`
 - Move: `01-Docs/接口/后端接口契约.md` -> `docs/api/后端接口契约.md`
-- Move: `02-Design/references/` -> `design/references/`
+- Move: `02-Design/references/` -> `docs/design/references/`
 - Move: `03-Code/mock/` -> `tools/mock/`
 - Delete: `01-Docs/产品/v0.3-产品方案.html`
 - Delete: `01-Docs/归档/整合预览.html`
@@ -78,7 +78,7 @@ const required = [
   'docs/product/v0.4-产品方案.html',
   'docs/api/后端接口契约.md',
   'docs/design/DESIGN-设计契约.md',
-  'design/references',
+  'docs/design/references',
   'tools/mock/server.js',
   'supabase/migrations/20261102055337_init_knowtree.sql',
 ];

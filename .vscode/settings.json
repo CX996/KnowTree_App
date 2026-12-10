@@ -1,0 +1,14 @@
+{
+  "files.exclude": {
+    "**/.git": true,
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/target": true,
+    ".claude": true,
+    ".superpowers": true,
+    ".vercel": true,
+    "artifacts": true,
+    "apps/local/src-tauri/gen": true,
+    "supabase/.temp": true
+  }
+}
