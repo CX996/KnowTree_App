@@ -100,6 +100,8 @@ export interface ImportResult {
   imported: number;
   skipped: number;
   total: number;
+  nodesImported: number;
+  nodesSkipped: number;
 }
 
 export interface Stats {

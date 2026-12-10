@@ -7,6 +7,7 @@ import type {
   EntrySourceType,
   EntryStatus,
   FetchStatus,
+  Node,
 } from './types';
 import { parseIsoOrNull } from './date';
 import { sanitizeTags } from './ai';
@@ -181,11 +182,57 @@ export function normalizeLegacyEntry(
   };
 }
 
+/** 导入节点：名称、层级和来源做最小校验，非法记录返回 null。 */
+export function normalizeImportedNode(
+  raw: unknown,
+  now: Date,
+  idFactory: () => string,
+): Node | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  const name = asString(record.name).slice(0, 20);
+  if (!name) return null;
+  const createdAt = parseIsoOrNull(record.created_at) ?? now.toISOString();
+  return {
+    id: asString(record.id) || idFactory(),
+    parentId: asString(record.parent_id) || asString(record.parentId) || null,
+    name,
+    sortOrder: Math.max(0, Math.floor(asNumber(record.sort_order ?? record.sortOrder, 0))),
+    origin: oneOf(record.origin, ['manual', 'ai'] as const) ?? 'manual',
+    createdAt,
+    updatedAt: parseIsoOrNull(record.updated_at) ?? createdAt,
+  };
+}
+
+function depthWithin(node: Node, byId: Map<string, Node>): number {
+  let depth = 1;
+  let cursor = node;
+  const seen = new Set<string>([node.id]);
+  while (cursor.parentId) {
+    const parent = byId.get(cursor.parentId);
+    // 缺失父节点按一级处理；循环引用直接判为超深并丢弃。
+    if (!parent) return depth;
+    if (seen.has(parent.id)) return Number.POSITIVE_INFINITY;
+    seen.add(parent.id);
+    depth += 1;
+    cursor = parent;
+  }
+  return depth;
+}
+
+export interface ImportedExport {
+  entries: Entry[];
+  nodes: Node[];
+  total: number;
+  skipped: number;
+  nodesSkipped: number;
+}
+
 export function importLegacyExport(
   text: string,
   now: Date = new Date(),
   idFactory: () => string = () => crypto.randomUUID(),
-): { entries: Entry[]; total: number; skipped: number } {
+): ImportedExport {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -197,7 +244,7 @@ export function importLegacyExport(
     parsed && typeof parsed === 'object' && !Array.isArray(parsed)
       ? Number((parsed as { version?: unknown }).version)
       : Number.NaN;
-  if (Number.isFinite(version) && version > 2) {
+  if (Number.isFinite(version) && version > 3) {
     throw new Error('导出文件版本过新，请升级知树后再导入');
   }
 
@@ -208,6 +255,32 @@ export function importLegacyExport(
       : null;
 
   if (!rawEntries) throw new Error('文件里没有 entries 数组');
+
+  const rawNodes =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    && Array.isArray((parsed as { nodes?: unknown }).nodes)
+      ? ((parsed as { nodes: unknown[] }).nodes)
+      : [];
+  const parsedNodes: Node[] = [];
+  const nodeIds = new Set<string>();
+  let nodesSkipped = 0;
+  for (const raw of rawNodes) {
+    const node = normalizeImportedNode(raw, now, idFactory);
+    if (!node || nodeIds.has(node.id)) {
+      nodesSkipped += 1;
+      continue;
+    }
+    nodeIds.add(node.id);
+    parsedNodes.push(node);
+  }
+  const nodeById = new Map(parsedNodes.map((node) => [node.id, node]));
+  const nodes = parsedNodes
+    .filter((node) => depthWithin(node, nodeById) <= 3)
+    .map((node) =>
+      node.parentId && nodeById.has(node.parentId) ? node : { ...node, parentId: null },
+    )
+    .sort((left, right) => depthWithin(left, nodeById) - depthWithin(right, nodeById));
+  nodesSkipped += parsedNodes.length - nodes.length;
 
   const seen = new Set<string>();
   const entries: Entry[] = [];
@@ -223,5 +296,5 @@ export function importLegacyExport(
     entries.push(entry);
   }
 
-  return { entries, total: rawEntries.length, skipped };
+  return { entries, nodes, total: rawEntries.length, skipped, nodesSkipped };
 }

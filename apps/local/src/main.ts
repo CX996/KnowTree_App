@@ -1515,7 +1515,8 @@ root.addEventListener('change', (event) => {
       .text()
       .then((text) => svc().importLegacyJson(text))
       .then(async (result) => {
-        toast(`导入 ${result.imported} 条，跳过 ${result.skipped} 条`);
+        const nodeNote = result.nodesImported ? `，节点 ${result.nodesImported} 个` : '';
+        toast(`导入 ${result.imported} 条${nodeNote}，跳过 ${result.skipped} 条`);
         await render().catch(showFatal);
       })
       .catch((error) => toast(errorMessage(error, '导入失败')))

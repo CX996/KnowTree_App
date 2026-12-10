@@ -262,7 +262,7 @@ describe('importLegacyExport', () => {
   it('rejects exports from a newer version and non-array entries', () => {
     expect(() =>
       importLegacyExport(
-        JSON.stringify({ version: 3, entries: [{ title: 'x', content: 'y' }] }),
+        JSON.stringify({ version: 4, entries: [{ title: 'x', content: 'y' }] }),
         NOW,
         idFactory,
       ),

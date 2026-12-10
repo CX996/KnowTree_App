@@ -328,10 +328,12 @@ describe('review, stats and data', () => {
     expect(today.reviews[0]?.entry.id).toBe(archived.id);
   });
 
-  it('统计按三态计数；导出 v2 后再导入不丢字段', async () => {
-    const { service } = createService();
+  it('统计按三态计数；导出 v3 后节点与字段都能往返', async () => {
+    const { repo, service } = createService();
+    await repo.putNode(makeNode({ id: 'tech', name: '技术' }));
+    await repo.putNode(makeNode({ id: 'robot', name: '机器人', parentId: 'tech', sortOrder: 1 }));
     const entry = await service.capture({ content: '个人知识收件箱' });
-    await service.archiveEntry(entry.id);
+    await service.archiveEntry(entry.id, 'robot');
     await service.applyAiResult(entry.id, enrichment({ tags: ['产品', '移动端'] }), 'deepseek-flash', 'real');
     await service.capture({ content: '收件箱草稿' });
     await service.discardEntry((await service.capture({ content: '要丢弃的' })).id);
@@ -343,8 +345,13 @@ describe('review, stats and data', () => {
     expect(stats.total).toBe(3);
 
     const json = await service.exportJson();
-    const payload = JSON.parse(json) as { version: number; entries: Array<Record<string, unknown>> };
-    expect(payload.version).toBe(2);
+    const payload = JSON.parse(json) as {
+      version: number;
+      nodes: Array<Record<string, unknown>>;
+      entries: Array<Record<string, unknown>>;
+    };
+    expect(payload.version).toBe(3);
+    expect(payload.nodes.map((node) => node.id)).toEqual(['tech', 'robot']);
     expect(payload.entries[0]?.status).toBeDefined();
 
     const archivedPayload = payload.entries.find((raw) => raw.id === entry.id);
@@ -354,13 +361,38 @@ describe('review, stats and data', () => {
     expect(archivedPayload?.review_count).toBe(0);
     expect(archivedPayload?.duplicate_of).toBeNull();
     expect(archivedPayload?.fetch_status).toBe('none');
+    expect(archivedPayload?.node_id).toBe('robot');
 
     const target = createService();
     const result = await target.service.importLegacyJson(json);
     expect(result.imported).toBe(3);
+    expect(result.nodesImported).toBe(2);
+    expect((await target.repo.getNode('robot'))?.parentId).toBe('tech');
     const imported = await target.service.getEntry(entry.id);
     expect(imported?.status).toBe('archived');
+    expect(imported?.nodeId).toBe('robot');
     expect(imported?.aiTags).toEqual(['产品', '移动端']);
+  });
+
+  it('旧版备份的孤立 node_id 导入为未归类', async () => {
+    const { service } = createService();
+    const json = JSON.stringify({
+      version: 2,
+      entries: [
+        {
+          id: 'old-entry',
+          title: '旧档案',
+          content: '旧正文',
+          status: 'archived',
+          archived_at: '2026-11-01T00:00:00.000Z',
+          node_id: 'missing-node',
+        },
+      ],
+    });
+
+    const result = await service.importLegacyJson(json);
+    expect(result.imported).toBe(1);
+    expect((await service.getEntry('old-entry'))?.nodeId).toBeNull();
   });
 
   it('markReview 标记完成并幂等，统计一致', async () => {
@@ -383,17 +415,23 @@ describe('review, stats and data', () => {
     expect((await service.stats()).reviewedToday).toBe(1);
   });
 
-  it('exportMarkdown 包含标题、状态、来源与标签', async () => {
-    const { service } = createService();
+  it('exportMarkdown 包含标题、状态、来源、标签与节点路径', async () => {
+    const { repo, service } = createService();
+    await repo.putNode(makeNode({ id: 'tech', name: '技术' }));
     const entry = await service.capture({ title: '导出标题', content: 'https://example.com/md' });
-    await service.archiveEntry(entry.id);
+    await service.archiveEntry(entry.id, 'tech');
     await service.applyAiResult(entry.id, enrichment({ tags: ['产品'] }), 'deepseek-flash', 'real');
+    const unclassified = await service.capture({ title: '未归类标题', content: '未归类正文' });
+    await service.archiveEntry(unclassified.id);
 
     const markdown = await service.exportMarkdown();
     expect(markdown).toContain('## 导出标题');
     expect(markdown).toContain('已存档');
     expect(markdown).toContain('来源：https://example.com/md');
     expect(markdown).toContain('标签：产品');
+    expect(markdown).toContain('节点：技术');
+    const unclassifiedSection = markdown.split('## 未归类标题')[1] ?? '';
+    expect(unclassifiedSection).not.toContain('节点：');
   });
 
   it('彻底删除条目会删除它的回顾记录', async () => {

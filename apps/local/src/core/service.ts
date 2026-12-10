@@ -20,6 +20,7 @@ import type {
   Entry,
   EntryStatus,
   ImportResult,
+  Node,
   Review,
   ReviewStatus,
   ReviewView,
@@ -99,7 +100,35 @@ function exportRecord(entry: Entry): Record<string, unknown> {
     review_count: entry.reviewCount,
     weight: entry.weight,
     archived_at: entry.archivedAt,
+    node_id: entry.nodeId,
+    ai_node_json: entry.aiNodeSuggestion,
   };
+}
+
+function exportNodeRecord(node: Node): Record<string, unknown> {
+  return {
+    id: node.id,
+    parent_id: node.parentId,
+    name: node.name,
+    sort_order: node.sortOrder,
+    origin: node.origin,
+    created_at: node.createdAt,
+    updated_at: node.updatedAt,
+  };
+}
+
+function nodePathOf(nodes: Node[], nodeId: string): string[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const path: string[] = [];
+  const seen = new Set<string>();
+  let cursor = byId.get(nodeId);
+  while (cursor) {
+    if (seen.has(cursor.id)) break;
+    seen.add(cursor.id);
+    path.unshift(cursor.name);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+  }
+  return path;
 }
 
 /**
@@ -563,31 +592,52 @@ export class KnowTreeService {
   async importLegacyJson(text: string): Promise<ImportResult> {
     const parsed = importLegacyExport(text, this.clock(), this.idFactory);
     const existing = new Set((await this.repo.listEntries()).map((entry) => entry.id));
+    const existingNodeIds = new Set((await this.repo.listNodes()).map((node) => node.id));
     let imported = 0;
     let skipped = parsed.skipped;
+    let nodesImported = 0;
+
+    for (const node of parsed.nodes) {
+      if (existingNodeIds.has(node.id)) continue;
+      const parentId = node.parentId && existingNodeIds.has(node.parentId) ? node.parentId : null;
+      await this.repo.putNode({ ...node, parentId });
+      existingNodeIds.add(node.id);
+      nodesImported += 1;
+    }
 
     for (const entry of parsed.entries) {
       if (existing.has(entry.id)) {
         skipped += 1;
         continue;
       }
-      await this.repo.putEntry(entry);
+      const nodeId = entry.nodeId && existingNodeIds.has(entry.nodeId) ? entry.nodeId : null;
+      await this.repo.putEntry({ ...entry, nodeId });
       existing.add(entry.id);
       imported += 1;
     }
 
-    return { imported, skipped, total: parsed.total };
+    return {
+      imported,
+      skipped,
+      total: parsed.total,
+      nodesImported,
+      nodesSkipped: parsed.nodesSkipped,
+    };
   }
 
   async exportJson(): Promise<string> {
     const entries = (await this.repo.listEntries()).sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt),
     );
+    const nodes = (await this.repo.listNodes()).sort((left, right) =>
+      left.createdAt.localeCompare(right.createdAt),
+    );
     return JSON.stringify(
       {
         app: '知树 KnowTree Local',
-        version: 2,
+        version: 3,
         exported_at: this.clock().toISOString(),
+        nodes: nodes.map(exportNodeRecord),
         entries: entries.map(exportRecord),
       },
       null,
@@ -599,11 +649,16 @@ export class KnowTreeService {
     const entries = (await this.repo.listEntries()).sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt),
     );
+    const nodes = await this.repo.listNodes();
     const lines = ['# 知树 KnowTree 导出', '', `> 导出时间：${this.clock().toISOString()}`, ''];
     for (const entry of entries) {
       const status =
         entry.status === 'archived' ? '已存档' : entry.status === 'discarded' ? '已丢弃' : '收件箱';
       lines.push(`## ${entry.title}`, '', `- 状态：${status}`, `- 收录时间：${entry.savedAt}`);
+      if (entry.nodeId) {
+        const path = nodePathOf(nodes, entry.nodeId);
+        if (path.length) lines.push(`- 节点：${path.join(' / ')}`);
+      }
       if (entry.sourceUrl) lines.push(`- 来源：${entry.sourceUrl}`);
       if (entry.aiTags.length) lines.push(`- 标签：${entry.aiTags.join('、')}`);
       lines.push('', entry.aiSummary || entry.content, '', '---', '');
