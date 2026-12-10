@@ -8,6 +8,7 @@ import {
   suggestionLabel,
 } from '../ui/entry-text';
 import { entryPreviewFrame } from '../ui/entry-preview';
+import { renderDocumentPreview } from '../documents/preview';
 import { pathOf } from './tree';
 
 export interface ArchiveViewInput {
@@ -165,6 +166,10 @@ export function archiveDetailHtml(entry: Entry): string {
       </section>`
     : '';
 
+  const content = renderDocumentPreview(entry.content, {
+    limit: Number.POSITIVE_INFINITY,
+  });
+
   return `<article class="detail" data-entry-id="${escapeHtml(entry.id)}">
     <header class="detail__head">
       <div>
@@ -186,7 +191,7 @@ export function archiveDetailHtml(entry: Entry): string {
     ${summary}
     ${nodeSuggestion}
     ${snapshot}
-    <section class="detail__content">${escapeHtml(entry.content).replace(/\r?\n/g, '<br>')}</section>
+    <section class="detail__content">${content}</section>
     ${detailAction(entry)}
   </article>`;
 }

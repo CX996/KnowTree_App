@@ -289,6 +289,26 @@ describe('archiveDetailHtml', () => {
     expect(html).not.toContain('<script>alert');
   });
 
+  it('renders markdown body instead of raw syntax', () => {
+    const html = archiveDetailHtml(
+      makeEntry({
+        id: 'a',
+        status: 'archived',
+        content:
+          '# 原理说明\n\n- 第一条\n- 第二条\n\n**重点** 和 `code`\n\n<script>alert(1)</script>',
+      }),
+    );
+
+    expect(html).toContain('<h3>原理说明</h3>');
+    expect(html).toContain('<ul>');
+    expect(html).toContain('<li>第一条</li>');
+    expect(html).toContain('<strong>重点</strong>');
+    expect(html).toContain('<code>code</code>');
+    expect(html).not.toContain('# 原理说明');
+    expect(html).not.toContain('<script>alert');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+
   it('keeps inbox actions available from the detail sheet', () => {
     const html = archiveDetailHtml(makeEntry({ id: 'a', status: 'inbox' }));
     expect(html).toContain('data-action="archive"');
