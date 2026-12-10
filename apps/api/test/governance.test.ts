@@ -182,6 +182,76 @@ test('foundation migration enforces invitation-only access and account safety', 
   assert.match(config, /jwt_expiry = 900/);
 });
 
+test('entry category assignment is scoped to the same user', async () => {
+  const entries = await readFile(
+    path.join(root, 'apps/api/src/services/entries.ts'),
+    'utf8',
+  );
+
+  assert.match(entries, /import \{[^}]*getCategory[^}]*\} from '\.\/categories\.js'/);
+  assert.match(entries, /getCategory\(userId, categoryId\)/);
+  assert.match(entries, /分类不存在/);
+});
+
+test('database rejects cross-tenant entry category references', async () => {
+  const migrationDir = path.join(root, 'supabase/migrations');
+  const files = (await readdir(migrationDir)).filter((file) =>
+    file.endsWith('_entry_category_tenant.sql'),
+  );
+  assert.equal(files.length, 1);
+
+  const sql = await readFile(path.join(migrationDir, files[0]), 'utf8');
+  assert.match(sql, /create or replace function private\.enforce_entry_category_same_user/i);
+  assert.match(sql, /c\.user_id = new\.user_id/);
+  assert.match(sql, /before insert or update of category_id, suggested_category_id, user_id/i);
+});
+
+test('stale running jobs are recovered before claiming new work', async () => {
+  const jobs = await readFile(
+    path.join(root, 'apps/api/src/services/jobs.ts'),
+    'utf8',
+  );
+  const task = await readFile(
+    path.join(root, 'apps/api/src/lib/task.ts'),
+    'utf8',
+  );
+
+  assert.match(task, /export async function recoverStaleJobs/);
+  assert.match(jobs, /recoverStaleJobs\(\)/);
+  assert.match(jobs, /recoverStaleJobs\(\)[\s\S]*?catch/);
+
+  const recoverAt = jobs.indexOf('recoverStaleJobs()');
+  const claimAt = jobs.indexOf('claimDueJobs(limit)');
+  assert.ok(recoverAt >= 0);
+  assert.ok(claimAt > recoverAt, 'stale recovery must run before claiming');
+});
+
+test('database recovers stale running jobs', async () => {
+  const migrationDir = path.join(root, 'supabase/migrations');
+  const files = (await readdir(migrationDir)).filter((file) =>
+    file.endsWith('_stale_job_recovery.sql'),
+  );
+  assert.equal(files.length, 1);
+
+  const sql = await readFile(path.join(migrationDir, files[0]), 'utf8');
+  assert.match(sql, /create or replace function public\.recover_stale_jobs/i);
+  assert.match(sql, /status = 'running'/i);
+  assert.match(sql, /updated_at < now\(\) - p_stale_after/i);
+  assert.match(sql, /for update skip locked/i);
+  assert.match(sql, /grant execute on function public\.recover_stale_jobs/i);
+});
+
+test('entry parsing uses the SSRF-safe fetcher', async () => {
+  const entries = await readFile(
+    path.join(root, 'apps/api/src/services/entries.ts'),
+    'utf8',
+  );
+
+  assert.match(entries, /from '\.\.\/lib\/safe-fetch\.js'/);
+  assert.match(entries, /safeFetchText\(url\)/);
+  assert.equal(/\bfetch\(/.test(entries), false);
+});
+
 test('invited accounts keep a separate pending email-verification state', async () => {
   const migrationDir = path.join(root, 'supabase/migrations');
   const files = (await readdir(migrationDir)).filter((file) => file.endsWith('_invited_email_status.sql'));

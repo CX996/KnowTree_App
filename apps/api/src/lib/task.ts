@@ -47,6 +47,14 @@ export async function createSystemJob(
   return data as unknown as Job;
 }
 
+/** 回收执行中断的 running 任务（进程崩溃或超时），返回回收数量 */
+export async function recoverStaleJobs(): Promise<number> {
+  const client = getSupabaseClient();
+  const { data, error } = await client.rpc('recover_stale_jobs');
+  if (error) throw new Error(`回收超时任务失败: ${error.message}`);
+  return typeof data === 'number' ? data : 0;
+}
+
 /** 抢占一批到期、尚未超过最大尝试次数的 pending 任务（原子更新为 running） */
 export async function claimDueJobs(limit: number): Promise<Job[]> {
   const client = getSupabaseClient();

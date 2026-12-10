@@ -1,6 +1,7 @@
 import { getSupabaseClient } from '../storage/database/supabase-client.js';
 import { AppError } from '../lib/errors.js';
 import { contentHash, sha256, urlHash } from '../lib/hash.js';
+import { safeFetchText } from '../lib/safe-fetch.js';
 import {
   canonicalizeUrl,
   deriveSummary,
@@ -12,7 +13,7 @@ import {
   truncateText,
 } from '../lib/text.js';
 import { embedText, enrichContent } from './ai.js';
-import { listCategories, createCategory } from './categories.js';
+import { getCategory, listCategories, createCategory } from './categories.js';
 import { ensureProfile } from '../middleware/auth.js';
 import { createJob } from '../lib/task.js';
 import type { Entry, EntryVersion, EntryStatus } from '../types/index.js';
@@ -170,12 +171,27 @@ export async function updateEntry(
     hash: (content) => contentHash(markdownToPlainText(content)),
   }) as Record<string, unknown>;
   if (patch.category_id !== undefined) {
-    upd.category_id = patch.category_id;
-    if (patch.category_id) {
+    const rawCategoryId: unknown = patch.category_id;
+    if (rawCategoryId === null) {
+      upd.category_id = null;
+      upd.classification_status = 'uncategorized';
+      upd.classification_confidence = null;
+    } else {
+      if (typeof rawCategoryId !== 'string' || rawCategoryId.trim().length === 0) {
+        throw new AppError('VALIDATION_FAILED', 400, '分类不存在', {
+          fields: { category_id: '请选择有效的分类' },
+        });
+      }
+      const categoryId = rawCategoryId.trim();
+      const category = await getCategory(userId, categoryId);
+      if (!category) {
+        throw new AppError('VALIDATION_FAILED', 400, '分类不存在', {
+          fields: { category_id: '请选择有效的分类' },
+        });
+      }
+      upd.category_id = category.id;
       upd.classification_status = 'auto';
       upd.classification_confidence = 1;
-    } else {
-      upd.classification_status = 'uncategorized';
     }
   }
   const { data, error } = await client
@@ -396,9 +412,7 @@ export async function parseEntry(userId: string, entryId: string, url?: string |
   const maxAttempts = 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { 'User-Agent': 'KnowTreeBot/1.0' }, redirect: 'follow' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
+      const text = await safeFetchText(url);
       const body = normalizeContent(htmlToText(text));
       if (body.length < 1) throw new Error('解析结果为空');
       const patch: Partial<Entry> = {

@@ -1,4 +1,4 @@
-import { claimDueJobs, completeJob, failJob } from '../lib/task.js';
+import { claimDueJobs, completeJob, failJob, recoverStaleJobs } from '../lib/task.js';
 import { parseEntry, classifyEntry, linkEntry } from './entries.js';
 import { generateDailyRecall } from './recalls.js';
 import { permanentlyDeleteDueAccount } from './account-maintenance.js';
@@ -81,7 +81,17 @@ export async function processJob(job: Job): Promise<void> {
 }
 
 /** 消费一次到期任务（供定时器与手动触发调用） */
-export async function runDueJobs(limit = 5): Promise<{ claimed: number; processed: number }> {
+export async function runDueJobs(limit = 5): Promise<{ claimed: number; processed: number; recovered: number }> {
+  let recovered = 0;
+  try {
+    recovered = await recoverStaleJobs();
+  } catch (error) {
+    console.error(
+      '[jobs] stale recovery failed:',
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+
   const jobs = await claimDueJobs(limit);
   let processed = 0;
   for (const job of jobs) {
@@ -92,7 +102,7 @@ export async function runDueJobs(limit = 5): Promise<{ claimed: number; processe
       await failJob(job, e);
     }
   }
-  return { claimed: jobs.length, processed };
+  return { claimed: jobs.length, processed, recovered };
 }
 
 export async function runMaintenance(now = new Date()): Promise<{
