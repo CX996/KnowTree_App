@@ -1,4 +1,4 @@
-import type { Entry, Review, ReviewStatus, Settings } from '../core/types';
+import type { Entry, Node, Review, ReviewStatus, Settings } from '../core/types';
 
 export function makeEntry(overrides: Partial<Entry> = {}): Entry {
   const createdAt = overrides.createdAt ?? '2026-11-18T08:00:00.000Z';
@@ -67,6 +67,20 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     aiEnabled: true,
     aiConsentAt: null,
     aiLastError: null,
+    ...overrides,
+  };
+}
+
+export function makeNode(overrides: Partial<Node> = {}): Node {
+  const createdAt = overrides.createdAt ?? '2026-11-18T08:00:00.000Z';
+  return {
+    id: 'node-1',
+    parentId: null,
+    name: '测试节点',
+    sortOrder: 0,
+    origin: 'manual',
+    createdAt,
+    updatedAt: createdAt,
     ...overrides,
   };
 }

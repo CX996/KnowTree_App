@@ -12,6 +12,7 @@ import { entryPreviewFrame } from '../ui/entry-preview';
 export interface ArchiveViewInput {
   query: string;
   entries: Entry[];
+  mode?: 'archive' | 'all';
 }
 
 function safeHttpUrl(value: string | null): string | null {
@@ -63,11 +64,12 @@ export function archiveView(input: ArchiveViewInput): string {
   const heading = input.query
     ? `找到 ${input.entries.length} 条`
     : `共 ${input.entries.length} 条已存档`;
+  const eyebrow = input.mode === 'all' ? '全部' : '档案';
 
   return `<section class="view view--archive">
     <header class="page-head archive-head">
       <div>
-        <p class="eyebrow">档案</p>
+        <p class="eyebrow">${eyebrow}</p>
         <h1>找得到，才算记住</h1>
         <p class="sub" id="archiveCount">${heading}</p>
       </div>
@@ -147,6 +149,14 @@ export function archiveDetailHtml(entry: Entry): string {
         }
       </section>`
     : '';
+  const nodeSuggestion = entry.aiNodeSuggestion
+    ? `<section class="detail__ai">
+        <h3>建议节点</h3>
+        <p class="detail__summary">${escapeHtml(entry.aiNodeSuggestion.path.join(' / '))} · ${formatPercent(entry.aiNodeSuggestion.confidence)}</p>
+        ${entry.aiNodeSuggestion.reason ? `<p class="detail__reason">${escapeHtml(entry.aiNodeSuggestion.reason)}</p>` : ''}
+        <p class="detail__ai-meta">只是建议，归档确认或手动归类后才会落树。</p>
+      </section>`
+    : '';
   const snapshot = entry.previewHtml
     ? `<details class="detail__snapshot">
         <summary>离线快照</summary>
@@ -173,6 +183,7 @@ export function archiveDetailHtml(entry: Entry): string {
     </div>
     ${url ? `<a class="detail__link" href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(url)}</a>` : ''}
     ${summary}
+    ${nodeSuggestion}
     ${snapshot}
     <section class="detail__content">${escapeHtml(entry.content).replace(/\r?\n/g, '<br>')}</section>
     ${detailAction(entry)}

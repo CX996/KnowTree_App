@@ -3,7 +3,8 @@ import { mountCompanion, type Companion } from './companion/pet';
 import { localDateKey } from './core/date';
 import { filterInbox, type InboxFilter } from './core/items';
 import { KnowTreeService } from './core/service';
-import type { Settings, Stats } from './core/types';
+import { TreeService } from './core/tree';
+import type { Node, Settings, Stats } from './core/types';
 import { enrichEntry, fetchAiStatus, type AiStatus } from './platform/ai-client';
 import {
   clearAiConfig,
@@ -34,15 +35,17 @@ import { captureFormHtml } from './views/capture';
 import { inboxView } from './views/inbox';
 import { cardSlot, reviewView } from './views/review';
 import { buildSettingsPatch, settingsView, type SettingsPage } from './views/settings';
+import { nodeDrawerHtml, nodeFormHtml, treePageHtml } from './views/tree';
 
-type Route = 'inbox' | 'review' | 'archive' | 'settings';
-type SheetMode = 'detail' | 'edit' | 'capture';
+type Route = 'inbox' | 'tree' | 'review' | 'settings';
+type SheetMode = 'detail' | 'edit' | 'capture' | 'node' | 'node-form';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('页面缺少 #app 容器');
 const root: HTMLElement = app;
 
 let service: KnowTreeService | null = null;
+let tree: TreeService | null = null;
 let desktopStorage: DesktopStorage | null = null;
 let companion: Companion | null = null;
 let route: Route = 'inbox';
@@ -57,6 +60,8 @@ let archiveSearchToken = 0;
 let sheetMode: SheetMode | null = null;
 let sheetRequest = 0;
 let detailId: string | null = null;
+let treeMode: 'tree' | 'all' = 'tree';
+let activeNodeId: string | null = null;
 let aiStatus: AiStatus | null = null;
 let aiConfig: AiConfigView | null = null;
 let aiError: string | null = null;
@@ -67,6 +72,11 @@ const aiRunning = new Set<string>();
 function svc(): KnowTreeService {
   if (!service) throw new Error('本地数据还没有准备好');
   return service;
+}
+
+function treeSvc(): TreeService {
+  if (!tree) throw new Error('知识树还没有准备好');
+  return tree;
 }
 
 function escapeSettingsPage(value: string | undefined): SettingsPage | null {
@@ -88,7 +98,7 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 function escapeRoute(value: string): Route | null {
-  return value === 'inbox' || value === 'review' || value === 'archive' || value === 'settings'
+  return value === 'inbox' || value === 'tree' || value === 'review' || value === 'settings'
     ? value
     : null;
 }
@@ -138,9 +148,9 @@ function shell(): void {
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="12" height="14" rx="2"/><path d="M8 9h4M8 13h4M18 8l2 2-2 2"/></svg>
           <span>回顾</span>
         </button>
-        <button class="tab" data-route="archive" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4z"/><path d="M4 7l2-3h12l2 3M9 12h6"/></svg>
-          <span>档案</span>
+        <button class="tab" data-route="tree" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v5M12 9H6v4M12 9h6v4M6 13v3M18 13v3"/><circle cx="12" cy="4" r="1.5"/><circle cx="6" cy="18" r="1.5"/><circle cx="18" cy="18" r="1.5"/></svg>
+          <span>树</span>
         </button>
         <button class="tab" data-route="settings" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/></svg>
@@ -242,11 +252,19 @@ async function render(): Promise<void> {
       activeCard,
       archivedCount: statsBefore.archived,
     });
-  } else if (route === 'archive') {
-    view.innerHTML = archiveView({
-      query: searchQuery,
-      entries: await svc().searchArchive(searchQuery),
-    });
+  } else if (route === 'tree') {
+    if (treeMode === 'all') {
+      view.innerHTML = archiveView({
+        query: searchQuery,
+        entries: await svc().searchArchive(searchQuery),
+        mode: 'all',
+      });
+    } else {
+      view.innerHTML = treePageHtml({
+        listing: await treeSvc().list(),
+        activeNodeId,
+      });
+    }
   } else {
     const [settings, stats] = await Promise.all([svc().getSettings(), svc().stats()]);
     view.innerHTML = settingsView({
@@ -293,6 +311,7 @@ function showFatal(error: unknown): void {
 }
 
 function go(next: Route): Promise<void> {
+  if (next === 'tree') treeMode = 'tree';
   route = next;
   // 设置 Tab 导航进入时总是回到根页，不复原子页。
   if (next === 'settings') settingsPage = 'root';
@@ -322,6 +341,7 @@ function closeSheet(): void {
   sheetRequest += 1;
   sheetMode = null;
   detailId = null;
+  activeNodeId = null;
   if (wasCapture) refreshCompanion();
 }
 
@@ -352,6 +372,43 @@ async function openDetail(id: string): Promise<void> {
   }
   detailId = id;
   openSheet(archiveDetailHtml(entry), 'detail');
+}
+
+async function openNode(nodeId: string | null): Promise<void> {
+  const request = ++sheetRequest;
+  const [listing, entries, path] = await Promise.all([
+    treeSvc().list(),
+    treeSvc().listEntries(nodeId),
+    nodeId ? treeSvc().pathOf(nodeId) : Promise.resolve(['未归类']),
+  ]);
+  if (request !== sheetRequest) return;
+  activeNodeId = nodeId;
+  openSheet(
+    nodeDrawerHtml({ nodes: listing.nodes, entries, nodeId, path }),
+    'node',
+  );
+}
+
+async function openNodeForm(input: {
+  mode: 'create' | 'rename' | 'move';
+  node: Node | null;
+  parentId: string | null;
+}): Promise<void> {
+  const nodes = await treeSvc().listNodes();
+  const moveTargets =
+    input.mode === 'move' && input.node
+      ? await treeSvc().moveTargets(input.node.id)
+      : nodes;
+  openSheet(
+    nodeFormHtml({
+      mode: input.mode,
+      node: input.node,
+      nodes,
+      parentId: input.parentId,
+      moveTargets,
+    }),
+    'node-form',
+  );
 }
 
 async function openEdit(id: string): Promise<void> {
@@ -416,7 +473,7 @@ async function ensureAiConsent(): Promise<boolean> {
   const target = desktopStorage ? '本机 AI 通道' : '本机的本地代理';
   const model = aiStatus?.model ?? 'deepseek-flash';
   const accepted = window.confirm(
-    `首次使用真实 AI 整理，需要把当前条目的标题、正文和类型交给${target}；它只把正文前 6000 字符转给你配置的 AI 接口（模型 ${model}）。\n\n不会上传整个档案库，也不会自动存档或丢弃。\n\n同意状态会保存在本机，可在设置页撤销。\n\n同意并继续吗？`,
+    `首次使用真实 AI 整理，需要把当前条目的标题、正文和类型，以及现有知识树的节点名称（只用于给出归类建议）交给${target}；它只把正文前 6000 字符转给你配置的 AI 接口（模型 ${model}）。\n\n不会上传整个档案库，也不会自动存档或丢弃。\n\n同意状态会保存在本机，可在设置页撤销。\n\n同意并继续吗？`,
   );
   if (!accepted) {
     toast('已取消，AI 没有发送任何内容');
@@ -481,6 +538,7 @@ async function runAi(id: string): Promise<void> {
         title: entry.title,
         text: entry.content || entry.sourceUrl || '',
         sourceType: entry.sourceType,
+        tree: await treeSvc().listPaths(),
       });
       await svc().applyAiResult(id, result.enrichment, result.model, result.mode);
       aiError = null;
@@ -511,10 +569,10 @@ async function runAi(id: string): Promise<void> {
 }
 
 async function refreshArchiveResults(): Promise<void> {
-  if (route !== 'archive') return;
+  if (route !== 'tree' || treeMode !== 'all') return;
   const token = ++archiveSearchToken;
   const entries = await svc().searchArchive(searchQuery);
-  if (token !== archiveSearchToken || route !== 'archive') return;
+  if (token !== archiveSearchToken || route !== 'tree' || treeMode !== 'all') return;
   const results = root.querySelector<HTMLElement>('#archiveResults');
   if (results) results.innerHTML = archiveListHtml(searchQuery, entries);
   const count = root.querySelector<HTMLElement>('#archiveCount');
@@ -579,6 +637,59 @@ async function handleAction(
         inboxFilter = filter;
         await render().catch(showFatal);
       }
+      return;
+    }
+    case 'tree-mode': {
+      const mode = element?.dataset.mode;
+      if (mode === 'tree' || mode === 'all') {
+        treeMode = mode;
+        await render().catch(showFatal);
+      }
+      return;
+    }
+    case 'open-node':
+      if (id) await openNode(id);
+      return;
+    case 'open-unclassified':
+      await openNode(null);
+      return;
+    case 'new-root-node':
+      await openNodeForm({ mode: 'create', node: null, parentId: null });
+      return;
+    case 'new-node':
+      if (id) await openNodeForm({ mode: 'create', node: null, parentId: id });
+      return;
+    case 'edit-node': {
+      if (!id) return;
+      const nodes = await treeSvc().listNodes();
+      const node = nodes.find((item) => item.id === id);
+      if (node) await openNodeForm({ mode: 'rename', node, parentId: node.parentId });
+      return;
+    }
+    case 'move-node': {
+      if (!id) return;
+      const nodes = await treeSvc().listNodes();
+      const node = nodes.find((item) => item.id === id);
+      if (node) await openNodeForm({ mode: 'move', node, parentId: node.parentId });
+      return;
+    }
+    case 'delete-node': {
+      if (!id) return;
+      const nodes = await treeSvc().listNodes();
+      const node = nodes.find((item) => item.id === id);
+      if (!node) return;
+      const listing = await treeSvc().list();
+      const count = listing.entryCounts.get(id) ?? 0;
+      const confirmed = window.confirm(
+        `删除节点「${node.name}」？${count ? `\n\n${count} 条条目会回到未归类，不会删除条目。` : ''}`,
+      );
+      if (!confirmed) return;
+      const parentId = node.parentId;
+      await treeSvc().remove(id);
+      closeSheet();
+      await render().catch(showFatal);
+      toast('节点已删除');
+      if (parentId) await openNode(parentId);
       return;
     }
     case 'open-detail':
@@ -864,6 +975,37 @@ root.addEventListener('submit', (event) => {
     return;
   }
 
+  if (form.dataset.form === 'node') {
+    const data = new FormData(form);
+    const id = String(data.get('id') ?? '');
+    const mode = String(data.get('mode') ?? 'create');
+    const name = String(data.get('name') ?? '').trim();
+    const parentIdRaw = String(data.get('parentId') ?? '');
+    const parentId = parentIdRaw || null;
+
+    void (async () => {
+      try {
+        let nodeId = id;
+        if (mode === 'create') {
+          nodeId = (await treeSvc().create({ name, parentId })).id;
+        } else if (mode === 'rename' && id) {
+          await treeSvc().rename(id, name);
+        } else if (mode === 'move' && id) {
+          await treeSvc().move(id, parentId);
+        } else {
+          return;
+        }
+        closeSheet();
+        toast('知识树已更新');
+        await render().catch(showFatal);
+        if (nodeId) await openNode(nodeId);
+      } catch (error) {
+        toast(errorMessage(error, '保存节点失败'));
+      }
+    })();
+    return;
+  }
+
   if (form.dataset.form === 'archive-search') {
     const data = new FormData(form);
     searchQuery = String(data.get('query') ?? '').trim();
@@ -1047,12 +1189,15 @@ async function scheduleReminder(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  let repository;
   if (isDesktopShell()) {
     desktopStorage = await openDesktopStorage();
-    service = new KnowTreeService(desktopStorage.repository);
+    repository = desktopStorage.repository;
   } else {
-    service = new KnowTreeService(new IndexedDbRepository());
+    repository = new IndexedDbRepository();
   }
+  service = new KnowTreeService(repository);
+  tree = new TreeService(repository);
   await svc().recoverInterruptedJobs();
 
   const dialog = sheetDialog();

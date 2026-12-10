@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeEntry, makeReview, makeSettings } from '../test/factories';
+import { makeEntry, makeNode, makeReview, makeSettings } from '../test/factories';
 import { toast } from '../ui/format';
 import { archiveDetailHtml, archiveView, editEntryFormHtml } from './archive';
 import { buildSettingsPatch, settingsPatchFromForm, settingsView } from './settings';
 import { inboxView } from './inbox';
 import { captureFormHtml } from './capture';
 import { cardSlot, reviewView } from './review';
+import { nodeDrawerHtml, nodeFormHtml, pathOf, treePageHtml } from './tree';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -701,5 +702,144 @@ describe('buildSettingsPatch', () => {
       notificationsEnabled: true,
       aiEnabled: false,
     });
+  });
+});
+
+describe('treePageHtml', () => {
+  const nodes = [
+    makeNode({ id: 'tech', name: '技术', sortOrder: 0 }),
+    makeNode({ id: 'robot', name: '机器人', parentId: 'tech', sortOrder: 0 }),
+    makeNode({ id: 'control', name: '控制', parentId: 'robot', sortOrder: 0 }),
+    makeNode({ id: 'reading', name: '阅读', sortOrder: 1 }),
+  ];
+
+  it('renders branches, children, counts and the unclassified entry', () => {
+    const html = treePageHtml({
+      listing: {
+        nodes,
+        entryCounts: new Map([
+          ['tech', 2],
+          ['robot', 3],
+          ['control', 1],
+        ]),
+        unclassifiedCount: 4,
+        pendingCount: 2,
+      },
+    });
+
+    expect(html).toContain('data-action="open-node" data-id="tech"');
+    expect(html).toContain('data-action="open-node" data-id="robot"');
+    expect(html).toContain('data-action="open-node" data-id="control"');
+    expect(html).toContain('data-action="open-unclassified"');
+    expect(html).toContain('4 条还没找到位置');
+    expect(html).toContain('2 条档案等待确认位置');
+    expect(html).toContain('data-action="tree-mode" data-mode="all"');
+    expect(html).toContain('data-action="new-root-node"');
+    expect(html).toContain('技术');
+    expect(html).toContain('机器人');
+  });
+
+  it('builds paths and escapes node names', () => {
+    expect(pathOf(nodes, 'control')).toEqual(['技术', '机器人', '控制']);
+    const html = treePageHtml({
+      listing: {
+        nodes: [makeNode({ id: 'x', name: '<script>alert(1)</script>' })],
+        entryCounts: new Map(),
+        unclassifiedCount: 0,
+        pendingCount: 0,
+      },
+    });
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;');
+  });
+});
+
+describe('nodeDrawerHtml', () => {
+  const nodes = [
+    makeNode({ id: 'tech', name: '技术' }),
+    makeNode({ id: 'robot', name: '机器人', parentId: 'tech' }),
+  ];
+
+  it('lists child nodes and entries with a close action', () => {
+    const html = nodeDrawerHtml({
+      nodes,
+      entries: [
+        makeEntry({
+          id: 'e1',
+          title: '焊接机器人',
+          status: 'archived',
+          nodeId: 'robot',
+          aiNodeSuggestion: { path: ['技术', '机器人'], confidence: 0.82, reason: '同主题' },
+        }),
+      ],
+      nodeId: 'robot',
+      path: ['技术', '机器人'],
+    });
+
+    expect(html).toContain('技术 / 机器人');
+    expect(html).toContain('data-action="open-detail" data-id="e1"');
+    expect(html).toContain('data-action="new-node" data-id="robot"');
+    expect(html).toContain('data-action="edit-node" data-id="robot"');
+    expect(html).toContain('data-action="move-node" data-id="robot"');
+    expect(html).toContain('data-action="delete-node" data-id="robot"');
+    expect(html).toContain('data-action="close-sheet"');
+  });
+
+  it('shows unclassified entries without node edit actions', () => {
+    const html = nodeDrawerHtml({
+      nodes,
+      entries: [
+        makeEntry({
+          id: 'e2',
+          title: '待归类',
+          status: 'archived',
+          nodeId: null,
+          aiNodeSuggestion: { path: ['技术'], confidence: 0.6, reason: '同主题' },
+        }),
+      ],
+      nodeId: null,
+      path: ['未归类'],
+    });
+
+    expect(html).toContain('未归类');
+    expect(html).toContain('AI 建议：技术 · 60%');
+    expect(html).toContain('data-action="tree-mode" data-mode="all"');
+    expect(html).not.toContain('data-action="new-node"');
+  });
+});
+
+describe('nodeFormHtml', () => {
+  const nodes = [
+    makeNode({ id: 'tech', name: '技术' }),
+    makeNode({ id: 'robot', name: '机器人', parentId: 'tech' }),
+    makeNode({ id: 'reading', name: '阅读' }),
+  ];
+
+  it('creates a child under a fixed parent', () => {
+    const html = nodeFormHtml({
+      mode: 'create',
+      node: null,
+      nodes,
+      parentId: 'robot',
+      moveTargets: [],
+    });
+    expect(html).toContain('data-form="node"');
+    expect(html).toContain('name="mode" value="create"');
+    expect(html).toContain('name="parentId" value="robot"');
+    expect(html).toContain('技术 / 机器人');
+    expect(html).toContain('name="name"');
+  });
+
+  it('only offers move targets that are not descendants', () => {
+    const html = nodeFormHtml({
+      mode: 'move',
+      node: nodes[0] ?? null,
+      nodes,
+      parentId: null,
+      moveTargets: [nodes[2] ?? makeNode({ id: 'reading', name: '阅读' })],
+    });
+    expect(html).toContain('name="mode" value="move"');
+    expect(html).toContain('<option value="reading"');
+    expect(html).not.toContain('<option value="robot"');
   });
 });
