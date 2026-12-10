@@ -63,7 +63,7 @@ Vercel / Express
 | `docs/api/` | 后端接口契约 |
 | `docs/ops/` | 部署与环境变量手册 |
 | `docs/design/references/` | 视觉参考，不参与生产部署 |
-| `tools/mock/` | 本地 mock 联调服务 |
+| `scripts/mock/` | 本地 mock 联调服务 |
 | `supabase/` | Supabase CLI 配置与数据库 migration |
 | `scripts/` | 仓库检查和部署预检 |
 | `api/index.js` | Vercel Serverless API 入口，导入构建后的 Express App |

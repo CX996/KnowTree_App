@@ -13,7 +13,7 @@ const required = [
   'docs/design/DESIGN-设计契约.md',
   'docs/design/references',
   '.vscode/settings.json',
-  'tools/mock/server.js',
+  'scripts/mock/server.js',
   'supabase/migrations/20261102055337_init_knowtree.sql',
   'api/index.js',
 ];
@@ -25,6 +25,7 @@ const legacy = [
   '03-Code',
   '04-Archive',
   'design',
+  'tools',
 ];
 const referenceFiles = [
   '方向A-暖绿-01.jpg',
@@ -48,6 +49,13 @@ const hiddenPaths = [
   'artifacts',
   'apps/local/src-tauri/gen',
   'supabase/.temp',
+  '.github',
+  '.githooks',
+  '.vscode',
+  '.env.example',
+  '.env.local',
+  '.gitignore',
+  '.gitmessage',
 ];
 
 test('repository uses the standard monorepo layout', () => {
@@ -73,4 +81,13 @@ test('editor hides generated and local-only directories', () => {
   for (const relative of hiddenPaths) {
     assert.equal(settings['files.exclude'][relative], true, `not hidden: ${relative}`);
   }
+  assert.equal(settings['explorer.fileNesting.enabled'], true);
+  assert.equal(
+    settings['explorer.fileNesting.patterns']['README.md'],
+    'AGENTS.md,CONTRIBUTING.md',
+  );
+  assert.equal(
+    settings['explorer.fileNesting.patterns']['package.json'],
+    'pnpm-lock.yaml,pnpm-workspace.yaml,tsconfig.json,vercel.json',
+  );
 });

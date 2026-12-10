@@ -54,7 +54,7 @@ const required = [
   'docs/design/DESIGN-设计契约.md',
   'docs/design/references',
   '.vscode/settings.json',
-  'tools/mock/server.js',
+  'scripts/mock/server.js',
   'supabase/migrations/20261102055337_init_knowtree.sql',
   'api/index.js',
 ];
