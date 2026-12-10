@@ -4,8 +4,6 @@ import type {
   AiEnrichmentDTO,
   EntryDTO,
   EntrySummaryDTO,
-  NodeDTO,
-  NodeListDTO,
 } from './types.js';
 
 export interface ContractSeedEntry {
@@ -177,6 +175,11 @@ export function contractCases(): ContractCase[] {
           ids(await api.entries.list({ status: 'archived', nodeId: null })),
           [looseId],
           '未归类过滤',
+        );
+        equal(
+          ids(await api.entries.list({ status: 'archived', nodeId: undefined })).sort(),
+          [robotId, controlId, looseId].sort(),
+          'nodeId 为 undefined 时不按节点过滤',
         );
         equal(
           ids(await api.entries.list({ status: 'archived', query: '焊接' })),

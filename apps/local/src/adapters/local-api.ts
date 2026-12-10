@@ -1,4 +1,4 @@
-import { KnowTreeError } from '@knowtree/contract';
+import { KnowTreeError, isKnowTreeError, toKnowTreeError } from '@knowtree/contract';
 import type {
   AiEnrichInputDTO,
   AiEnrichmentDTO,
@@ -7,6 +7,7 @@ import type {
   EntryFilterDTO,
   EntrySummaryDTO,
   KnowTreeApi,
+  KnowTreeErrorCode,
   NodeDTO,
 } from '@knowtree/contract';
 import type { KnowTreeService } from '../core/service';
@@ -71,6 +72,32 @@ function toEntry(entry: Entry): EntryDTO {
   };
 }
 
+const AI_ERROR_CODES: readonly KnowTreeErrorCode[] = [
+  'AI_NOT_CONFIGURED',
+  'AI_TIMEOUT',
+  'AI_INVALID_RESPONSE',
+  'AI_REQUEST_FAILED',
+];
+
+async function callAi<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (isKnowTreeError(error)) throw error;
+    const record = error as { code?: unknown; message?: unknown };
+    if (
+      typeof record?.code === 'string' &&
+      AI_ERROR_CODES.includes(record.code as KnowTreeErrorCode)
+    ) {
+      throw new KnowTreeError(
+        record.code as KnowTreeErrorCode,
+        typeof record.message === 'string' ? record.message : 'AI 服务暂时不可用',
+      );
+    }
+    throw toKnowTreeError(error);
+  }
+}
+
 export function createLocalApi(deps: LocalApiDeps): KnowTreeApi {
   async function withCount(node: Node): Promise<NodeDTO> {
     const listing = await deps.tree.list();
@@ -116,10 +143,10 @@ export function createLocalApi(deps: LocalApiDeps): KnowTreeApi {
     },
     ai: {
       status() {
-        return deps.ai.status();
+        return callAi(() => deps.ai.status());
       },
       enrich(input) {
-        return deps.ai.enrich(input);
+        return callAi(() => deps.ai.enrich(input));
       },
     },
   };

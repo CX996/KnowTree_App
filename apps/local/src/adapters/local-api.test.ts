@@ -1,12 +1,13 @@
-import { describe, it } from 'vitest';
-import { runContractSuite } from '@knowtree/contract';
+import { describe, expect, it } from 'vitest';
+import { KnowTreeError, runContractSuite } from '@knowtree/contract';
 import type { AiEnrichmentDTO, AiStatusDTO } from '@knowtree/contract';
+import { AiError } from '../core/ai';
 import { KnowTreeService } from '../core/service';
 import { TreeService } from '../core/tree';
 import { MemoryRepository } from '../storage/memory';
 import { createLocalApi, type LocalAiPort } from './local-api';
 
-async function createHarness() {
+async function createHarness(aiOverride?: LocalAiPort) {
   const repo = new MemoryRepository();
   let tick = 0;
   const clock = () =>
@@ -28,7 +29,7 @@ async function createHarness() {
     baseUrl: 'https://api.deepseek.com',
     mode: 'mock',
   };
-  const ai: LocalAiPort = {
+  const ai: LocalAiPort = aiOverride ?? {
     async status() {
       return status;
     },
@@ -65,5 +66,25 @@ async function createHarness() {
 describe('KnowTreeApi 本地适配器契约', () => {
   runContractSuite(createHarness, (name, run) => {
     it(name, run);
+  });
+});
+
+describe('本地 AI 端口错误映射', () => {
+  it('把 AiError 转换为可重试的 KnowTreeError', async () => {
+    const ai: LocalAiPort = {
+      async status() {
+        throw new AiError('AI_TIMEOUT', 'AI 请求超时', 504);
+      },
+      async enrich() {
+        throw new AiError('AI_TIMEOUT', 'AI 请求超时', 504);
+      },
+    };
+    const { api } = await createHarness(ai);
+
+    await expect(api.ai.status()).rejects.toBeInstanceOf(KnowTreeError);
+    await expect(api.ai.status()).rejects.toMatchObject({
+      code: 'AI_TIMEOUT',
+      retryable: true,
+    });
   });
 });

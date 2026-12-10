@@ -208,7 +208,7 @@ export class KnowTreeService {
       statuses: filter.status ? [filter.status] : undefined,
       text: filter.query,
     });
-    const filtered = Object.hasOwn(filter, 'nodeId')
+    const filtered = filter.nodeId !== undefined
       ? entries.filter((entry) => entry.nodeId === filter.nodeId)
       : entries;
     const offset = Math.max(0, Math.floor(filter.offset ?? 0));
