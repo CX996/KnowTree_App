@@ -5,6 +5,13 @@ import { filterInbox, type InboxFilter } from './core/items';
 import { KnowTreeService } from './core/service';
 import type { Settings, Stats } from './core/types';
 import { enrichEntry, fetchAiStatus, type AiStatus } from './platform/ai-client';
+import {
+  clearAiConfig,
+  getAiConfig,
+  saveAiConfig,
+  testAiConnection,
+  type AiConfigView,
+} from './platform/ai-config';
 import { fetchLinkContent } from './platform/content-client';
 import {
   isDesktopShell,
@@ -51,6 +58,7 @@ let sheetMode: SheetMode | null = null;
 let sheetRequest = 0;
 let detailId: string | null = null;
 let aiStatus: AiStatus | null = null;
+let aiConfig: AiConfigView | null = null;
 let aiError: string | null = null;
 let settingsPage: SettingsPage = 'root';
 const fetching = new Set<string>();
@@ -251,6 +259,7 @@ async function render(): Promise<void> {
       page: settingsPage,
       storageUsage: await estimateStorageUsage(),
       version: `v${__APP_VERSION__}`,
+      aiConfig,
     });
   }
 
@@ -369,7 +378,18 @@ function parseTags(value: string): string[] {
 
 async function loadAiStatus(): Promise<void> {
   try {
+    if (isDesktopShell()) {
+      aiConfig = await getAiConfig();
+      aiStatus = {
+        configured: aiConfig.configured,
+        model: aiConfig.model,
+        mode: aiConfig.mode,
+      };
+      aiError = null;
+      return;
+    }
     aiStatus = await fetchAiStatus();
+    aiConfig = null;
     aiError = null;
   } catch (error) {
     aiStatus = null;
@@ -392,8 +412,10 @@ async function ensureAiConsent(): Promise<boolean> {
   }
   if (!aiStatus.configured) return true;
 
+  const target = desktopStorage ? '本机 AI 通道' : '本机的本地代理';
+  const model = aiStatus?.model ?? 'deepseek-flash';
   const accepted = window.confirm(
-    '首次使用真实 AI 整理，需要把当前条目的标题、正文和类型发给你本机的代理；代理只把正文前 6000 字符转给你配置的 AI 接口（默认 DeepSeek，模型 deepseek-flash）。\n\n不会上传整个档案库，也不会自动存档或丢弃。\n\n同意状态会保存在本机，可在设置页撤销。\n\n同意并继续吗？',
+    `首次使用真实 AI 整理，需要把当前条目的标题、正文和类型交给${target}；它只把正文前 6000 字符转给你配置的 AI 接口（模型 ${model}）。\n\n不会上传整个档案库，也不会自动存档或丢弃。\n\n同意状态会保存在本机，可在设置页撤销。\n\n同意并继续吗？`,
   );
   if (!accepted) {
     toast('已取消，AI 没有发送任何内容');
@@ -686,11 +708,50 @@ async function handleAction(
       toast('已导出 Markdown');
       return;
     }
+    case 'test-ai-config': {
+      const form = element?.closest<HTMLFormElement>('form[data-form="ai-config"]');
+      if (!form) return;
+      try {
+        const result = await testAiConnection(readAiConfigForm(form));
+        aiConfig = result.config;
+        aiStatus = {
+          configured: aiConfig.configured,
+          model: aiConfig.model,
+          mode: aiConfig.mode,
+        };
+        aiError = null;
+        toast(result.message);
+        await render().catch(showFatal);
+      } catch (error) {
+        toast(`连接失败：${errorMessage(error, '未知错误')}`);
+      }
+      return;
+    }
+    case 'clear-ai-config': {
+      const confirmed = window.confirm(
+        '清除本机保存的 AI Key？之后需要重新填写才能使用真实 AI。',
+      );
+      if (!confirmed) return;
+      try {
+        aiConfig = await clearAiConfig();
+        aiStatus = {
+          configured: aiConfig.configured,
+          model: aiConfig.model,
+          mode: aiConfig.mode,
+        };
+        aiError = null;
+        toast('已清除 AI Key');
+        await render().catch(showFatal);
+      } catch (error) {
+        toast(errorMessage(error, '清除失败'));
+      }
+      return;
+    }
     case 'check-ai':
       await refreshAiStatus();
       toast(
         aiStatus?.configured
-          ? `本地代理已配置 ${aiStatus.model}；发送时才会连接上游`
+          ? `${desktopStorage ? '本机' : '本地代理'}已配置 ${aiStatus.model}；发送时才会连接上游`
           : aiError ?? '当前使用模拟 AI',
       );
       return;
@@ -808,7 +869,40 @@ root.addEventListener('submit', (event) => {
     void refreshArchiveResults().catch(showFatal);
     return;
   }
+
+  if (form.dataset.form === 'ai-config') {
+    void (async () => {
+      try {
+        aiConfig = await saveAiConfig(readAiConfigForm(form));
+        aiStatus = {
+          configured: aiConfig.configured,
+          model: aiConfig.model,
+          mode: aiConfig.mode,
+        };
+        aiError = null;
+        toast('AI 配置已保存');
+        await render().catch(showFatal);
+      } catch (error) {
+        toast(errorMessage(error, '保存失败'));
+      }
+    })();
+    return;
+  }
 });
+
+function readAiConfigForm(form: HTMLFormElement): {
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+} {
+  const data = new FormData(form);
+  const baseUrl = String(data.get('baseUrl') ?? '').trim();
+  const model = String(data.get('model') ?? '').trim();
+  const apiKey = String(data.get('apiKey') ?? '').trim();
+  if (!baseUrl) throw new Error('请填写 Base URL');
+  if (!model) throw new Error('请填写模型名');
+  return { baseUrl, model, apiKey: apiKey || undefined };
+}
 
 let settingsSaveQueue: Promise<void> = Promise.resolve();
 

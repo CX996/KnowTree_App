@@ -486,6 +486,39 @@ describe('settingsView', () => {
     expect(html).toContain('已同意 · ');
   });
 
+  it('renders the desktop AI config form with a masked key', () => {
+    const html = settingsView({
+      settings: makeSettings(),
+      stats: emptyStats,
+      aiStatus: { configured: true, model: 'deepseek-flash', mode: 'real' },
+      aiError: null,
+      petEnabled: true,
+      isDesktop: true,
+      storageLocation: null,
+      page: 'ai',
+      storageUsage: null,
+      version: 'v0.1.0',
+      aiConfig: {
+        configured: true,
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-flash',
+        maskedKey: 'sk-****abcd',
+        lastTestedAt: '2026-12-10T08:00:00Z',
+        mode: 'real',
+      },
+    });
+
+    expect(html).toContain('data-form="ai-config"');
+    expect(html).toContain('name="apiKey"');
+    expect(html).toContain('name="baseUrl"');
+    expect(html).toContain('name="model"');
+    expect(html).toContain('sk-****abcd');
+    expect(html).toContain('data-action="test-ai-config"');
+    expect(html).toContain('data-action="clear-ai-config"');
+    expect(html).toContain('Windows 凭据管理器');
+    expect(html).not.toContain('sk-real-secret');
+  });
+
   it('shows 检查中 on the AI status row until the local config is known', () => {
     const html = settingsView({
       settings: makeSettings(),

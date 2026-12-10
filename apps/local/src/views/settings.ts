@@ -38,6 +38,15 @@ export function buildSettingsPatch(form: HTMLFormElement): SettingsPatch {
   return settingsPatchFromForm(data);
 }
 
+export interface AiConfigForm {
+  configured: boolean;
+  baseUrl: string;
+  model: string;
+  maskedKey: string | null;
+  lastTestedAt: string | null;
+  mode: 'real' | 'mock';
+}
+
 export interface SettingsViewInput {
   settings: Settings;
   stats: Stats;
@@ -49,6 +58,7 @@ export interface SettingsViewInput {
   page: SettingsPage;
   storageUsage: string | null;
   version: string;
+  aiConfig?: AiConfigForm | null;
 }
 
 function aiStateText(status: AiStatus | null): string {
@@ -151,6 +161,59 @@ function reviewPage(input: SettingsViewInput): string {
 function aiPage(input: SettingsViewInput): string {
   const { settings } = input;
   const aiError = input.aiError ?? settings.aiLastError;
+  const config = input.aiConfig ?? null;
+  const desktop = input.isDesktop;
+  const statusText = desktop
+    ? config
+      ? config.configured
+        ? `真实 AI · ${config.model}`
+        : '未配置'
+      : '检查中'
+    : aiStateText(input.aiStatus);
+  const statusClass = desktop
+    ? config?.configured
+      ? 'is-real'
+      : 'is-mock'
+    : aiStateClass(input.aiStatus);
+  const keyPlaceholder = config?.configured
+    ? `已保存 ${config.maskedKey ?? '****'}，留空表示不修改`
+    : 'sk-...';
+  const configForm = desktop
+    ? `<form class="settings-list" data-form="ai-config">
+      <section class="settings-group">
+        <label class="settings-control settings-control--stack">
+          <span class="settings-row__label">API Key</span>
+          <input name="apiKey" type="password" autocomplete="off" placeholder="${escapeHtml(keyPlaceholder)}">
+        </label>
+        <label class="settings-control settings-control--stack">
+          <span class="settings-row__label">Base URL</span>
+          <input name="baseUrl" type="url" required value="${escapeHtml(config?.baseUrl ?? 'https://api.deepseek.com')}">
+        </label>
+        <label class="settings-control settings-control--stack">
+          <span class="settings-row__label">模型</span>
+          <input name="model" type="text" required value="${escapeHtml(config?.model ?? 'deepseek-flash')}">
+        </label>
+        <div class="settings-row">
+          <span class="settings-row__label">最近测试</span>
+          <span class="settings-row__value">${config?.lastTestedAt ? escapeHtml(formatDateTime(config.lastTestedAt)) : '尚未测试'}</span>
+        </div>
+        <button class="settings-row" type="submit">
+          <span class="settings-row__label">保存配置</span>
+          <span class="settings-row__chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="settings-row" type="button" data-action="test-ai-config">
+          <span class="settings-row__label">测试连接</span>
+          <span class="settings-row__value">成功后保存当前配置</span>
+        </button>
+        <button class="settings-row" type="button" data-action="clear-ai-config">
+          <span class="settings-row__label">清除 Key</span>
+          <span class="settings-row__chevron" aria-hidden="true">›</span>
+        </button>
+      </section>
+      <p class="settings-group__hint">Key 只存本机 Windows 凭据管理器，不上传、不导出、不进入日志；请求由本机直连上面的接口。</p>
+    </form>`
+    : '';
+
   return `<section class="view view--settings">
     ${subpageHead('AI 整理')}
     <form class="settings-list" data-form="settings">
@@ -164,7 +227,7 @@ function aiPage(input: SettingsViewInput): string {
         </label>
         <div class="settings-row">
           <span class="settings-row__label">状态</span>
-          <span class="settings-row__value ${aiStateClass(input.aiStatus)}">${escapeHtml(aiStateText(input.aiStatus))}</span>
+          <span class="settings-row__value ${statusClass}">${escapeHtml(statusText)}</span>
         </div>
         <div class="settings-row">
           <span class="settings-row__label">授权</span>
@@ -180,8 +243,9 @@ function aiPage(input: SettingsViewInput): string {
         </button>
       </section>
       ${aiError ? `<p class="settings-error">${escapeHtml(aiError)}</p>` : ''}
-      <p class="settings-group__hint">AI 不会自动改状态；摘要、标签和建议都只是参考。</p>
+      <p class="settings-group__hint">${desktop ? 'AI 不会自动改状态；摘要、标签和建议都只是参考。' : '网页版通过本地代理的环境变量配置 AI；桌面版可在这里填写 Key。'}</p>
     </form>
+    ${configForm}
   </section>`;
 }
 

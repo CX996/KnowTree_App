@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod storage;
 
 use tauri::menu::{Menu, MenuItem};
@@ -21,7 +22,11 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             storage::storage_location,
-            storage::set_storage_dir
+            storage::set_storage_dir,
+            ai::ai_config_get,
+            ai::ai_config_save,
+            ai::ai_config_clear,
+            ai::ai_test
         ])
         .setup(|app| {
             // 关闭窗口只是隐藏，提醒继续在后台跑；退出走托盘菜单。
