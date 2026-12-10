@@ -15,6 +15,7 @@
     "desktop:build:gnu": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/desktop.ps1 -Mode build"
   },
   "dependencies": {
+    "@knowtree/contract": "workspace:*",
     "@mozilla/readability": "^0.6.0",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.4",
