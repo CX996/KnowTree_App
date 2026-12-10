@@ -477,7 +477,7 @@ V2 使用已选定的两张本地参考：
 - `references/kt-fox-01_proportion-anchor-v1.jpeg`：标记为 `Image 1: proportion and marking reference`。保留四足比例、站姿逻辑和三处金纹，但必须重画成更生动的动画角色。不得复制它偏平的矢量画法、偏黑狼的脸和管状四肢。
 - `references/kt-fox-01_rimlight-reference-v1.png`：标记为 `Image 2: rim-light reference`。只采用右后方暖金轮廓光。不得复制白底、裁切、构图或它的身体比例。
 
-历史 `design/references/概念-03.jpg` 只保留为品牌气质归档。V2 不再把它加入生成参考，避免大头短身和 3D 玩偶质感重新混入。
+历史 `docs/design/references/概念-03.jpg` 只保留为品牌气质归档。V2 不再把它加入生成参考，避免大头短身和 3D 玩偶质感重新混入。
 
 ## 16. 生产顺序
 
