@@ -239,7 +239,7 @@ export class TreeService {
     if (target !== null && !byId.has(target)) {
       throw new KnowTreeError('NOT_FOUND', '目标节点不存在');
     }
-    const entries = await this.repo.listEntriesByNode(id);
+    const entries = (await this.repo.listEntries()).filter((entry) => entry.nodeId === id);
     if (entries.length > 0) {
       const timestamp = this.clock().toISOString();
       for (const entry of entries) {

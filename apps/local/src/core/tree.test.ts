@@ -149,4 +149,15 @@ describe('TreeService', () => {
     expect(await tree.listEntries(robot.id)).toHaveLength(1);
     expect(control.id).not.toBe(robot.id);
   });
+
+  it('删除节点时清理非归档条目的节点引用', async () => {
+    const { repo, tree } = setup();
+    const tech = await tree.create({ name: '技术', parentId: null });
+    await repo.putEntry(makeEntry({ id: 'draft', status: 'inbox', nodeId: tech.id }));
+
+    await tree.remove(tech.id, { moveEntriesTo: null });
+
+    expect((await repo.getEntry('draft'))?.nodeId).toBeNull();
+    expect(await repo.getNode(tech.id)).toBeNull();
+  });
 });
