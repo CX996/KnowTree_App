@@ -19,6 +19,7 @@
 - `references/motion/`：从动作表拆出的六个透明 PNG 源帧。
 - `assets/pet/`：六个 768 px 以内的透明 WebP 网页帧，总计约 182 KB。
 - `knowtree-spirit-fox-design-kit-v1.4.zip`：包含以上资料、动作帧和网页资源的完整交付包。
+- `archive/`：v1–v1.3 历史交付包，仅用于追溯，不再作为当前资产。
 
 ## 使用顺序
 
