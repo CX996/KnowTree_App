@@ -283,7 +283,9 @@ describe('archiveDetailHtml', () => {
     expect(html).toContain('摘要 &lt;b&gt;');
     expect(html).toContain('标签 &amp; 更多');
     expect(html).toContain('建议回顾');
-    expect(html).toContain('离线快照');
+    expect(html).toContain('网页快照');
+    expect(html).toContain('detail__snapshot');
+    expect(html).not.toContain('<details');
     expect(html).not.toContain('<script>alert');
   });
 

@@ -159,10 +159,10 @@ export function archiveDetailHtml(entry: Entry): string {
       </section>`
     : '';
   const snapshot = entry.previewHtml
-    ? `<details class="detail__snapshot">
-        <summary>离线快照</summary>
+    ? `<section class="detail__snapshot">
+        <h3>网页快照</h3>
         ${entryPreviewFrame(entry)}
-      </details>`
+      </section>`
     : '';
 
   return `<article class="detail" data-entry-id="${escapeHtml(entry.id)}">

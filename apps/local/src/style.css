@@ -4006,16 +4006,27 @@ body::before {
   border-top: 1px solid rgba(237, 211, 154, 0.1);
 }
 
-.detail__snapshot summary {
+.detail__snapshot h3 {
+  margin: 0;
   color: var(--gold-soft);
-  font-size: 12.5px;
-  letter-spacing: 0.08em;
-  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.detail__snapshot .document-preview__frame-wrap {
+  padding: 0;
 }
 
 .detail__snapshot .document-preview__frame {
   height: 330px;
   margin-top: 12px;
+}
+
+.detail__snapshot .document-preview__note {
+  margin: 8px 0 0;
 }
 
 .detail__content {
