@@ -1,0 +1,41 @@
+{
+  "name": "@knowtree/local",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "desktop:dev": "tauri dev",
+    "desktop:dev:gnu": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/desktop.ps1 -Mode dev",
+    "desktop:build": "tauri build",
+    "desktop:build:gnu": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/desktop.ps1 -Mode build"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@tauri-apps/plugin-sql": "^2.6.0",
+    "idb": "^8.0.4",
+    "mammoth": "1.13.0",
+    "pdfjs-dist": "^6.5.438",
+    "turndown": "7.2.4"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^24.19.2",
+    "@types/turndown": "5.0.6",
+    "docx": "9.15.1",
+    "fake-indexeddb": "^6.2.8",
+    "jsdom": "^31.0.1",
+    "pdf-lib": "1.17.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.7",
+    "vitest": "^5.1.0"
+  }
+}

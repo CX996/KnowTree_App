@@ -1,0 +1,1005 @@
+import './style.css';
+import { mountCompanion, type Companion } from './companion/pet';
+import { localDateKey } from './core/date';
+import { filterInbox, type InboxFilter } from './core/items';
+import { KnowTreeService } from './core/service';
+import type { Settings, Stats } from './core/types';
+import { enrichEntry, fetchAiStatus, type AiStatus } from './platform/ai-client';
+import { fetchLinkContent } from './platform/content-client';
+import {
+  isDesktopShell,
+  nextReminderAt,
+  notificationsSupported,
+  requestNotificationPermission,
+  showReminder,
+} from './platform/notifications';
+import { pickDirectory } from './platform/storage-location';
+import { openDesktopStorage, type DesktopStorage } from './storage/desktop';
+import { IndexedDbRepository } from './storage/idb';
+import { emptyState, formatBytes, toast } from './ui/format';
+import {
+  archiveDetailHtml,
+  archiveListHtml,
+  archiveView,
+  editEntryFormHtml,
+} from './views/archive';
+import { captureFormHtml } from './views/capture';
+import { inboxView } from './views/inbox';
+import { cardSlot, reviewView } from './views/review';
+import { buildSettingsPatch, settingsView, type SettingsPage } from './views/settings';
+
+type Route = 'inbox' | 'review' | 'archive' | 'settings';
+type SheetMode = 'detail' | 'edit' | 'capture';
+
+const app = document.querySelector<HTMLElement>('#app');
+if (!app) throw new Error('页面缺少 #app 容器');
+const root: HTMLElement = app;
+
+let service: KnowTreeService | null = null;
+let desktopStorage: DesktopStorage | null = null;
+let companion: Companion | null = null;
+let route: Route = 'inbox';
+let inboxFilter: InboxFilter = 'all';
+let searchQuery = '';
+let activeCard = 0;
+let reviewTotal = 0;
+let dueToday = 0;
+let reminderTimer: number | undefined;
+let archiveSearchTimer: number | undefined;
+let archiveSearchToken = 0;
+let sheetMode: SheetMode | null = null;
+let sheetRequest = 0;
+let detailId: string | null = null;
+let aiStatus: AiStatus | null = null;
+let aiError: string | null = null;
+let settingsPage: SettingsPage = 'root';
+const fetching = new Set<string>();
+const aiRunning = new Set<string>();
+
+function svc(): KnowTreeService {
+  if (!service) throw new Error('本地数据还没有准备好');
+  return service;
+}
+
+function escapeSettingsPage(value: string | undefined): SettingsPage | null {
+  switch (value) {
+    case 'review':
+    case 'ai':
+    case 'companion':
+    case 'data':
+    case 'about':
+      return value;
+    default:
+      return null;
+  }
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function escapeRoute(value: string): Route | null {
+  return value === 'inbox' || value === 'review' || value === 'archive' || value === 'settings'
+    ? value
+    : null;
+}
+
+function download(filename: string, content: string, type: string): void {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function sheetDialog(): HTMLDialogElement | null {
+  return root.querySelector<HTMLDialogElement>('#sheet');
+}
+
+function sheetPanel(): HTMLElement | null {
+  return root.querySelector<HTMLElement>('#sheetPanel');
+}
+
+function shell(): void {
+  root.innerHTML = `
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">知</span>
+          <span class="brand-name">知树</span>
+        </div>
+        <span class="local-badge">仅存本机</span>
+      </header>
+      <main id="view" class="view"></main>
+      <button class="capture-fab" id="captureFab" data-action="open-capture" type="button" aria-label="收一条">
+        <span class="capture-fab__plus" aria-hidden="true">＋</span>
+        <span>收一条</span>
+      </button>
+      <nav class="tabbar" aria-label="主导航">
+        <button class="tab" data-route="inbox" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M4 13h5l2 3h2l2-3h5"/></svg>
+          <span>收件箱</span>
+          <span class="tab__badge" id="inboxBadge" hidden></span>
+        </button>
+        <button class="tab" data-route="review" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="12" height="14" rx="2"/><path d="M8 9h4M8 13h4M18 8l2 2-2 2"/></svg>
+          <span>回顾</span>
+        </button>
+        <button class="tab" data-route="archive" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4z"/><path d="M4 7l2-3h12l2 3M9 12h6"/></svg>
+          <span>档案</span>
+        </button>
+        <button class="tab" data-route="settings" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/></svg>
+          <span>设置</span>
+        </button>
+      </nav>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <dialog class="sheet" id="sheet" aria-label="详情与操作">
+        <div class="sheet__panel" id="sheetPanel"></div>
+      </dialog>
+    </div>
+  `;
+}
+
+function syncNav(inboxCount: number): void {
+  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-route]')) {
+    const active = button.dataset.route === route;
+    button.classList.toggle('active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+
+  const badge = root.querySelector<HTMLElement>('#inboxBadge');
+  if (badge) {
+    badge.textContent = inboxCount > 99 ? '99+' : String(inboxCount);
+    badge.hidden = inboxCount <= 0;
+  }
+}
+
+function syncFab(): void {
+  const fab = root.querySelector<HTMLButtonElement>('#captureFab');
+  if (fab) fab.hidden = route === 'review' || route === 'settings';
+}
+
+function refreshCompanion(routeOverride?: string): void {
+  companion?.refresh({ dueCount: dueToday, route: routeOverride ?? route });
+}
+
+function normalizeActive(): void {
+  if (reviewTotal <= 0) {
+    activeCard = 0;
+    return;
+  }
+  activeCard = ((activeCard % reviewTotal) + reviewTotal) % reviewTotal;
+}
+
+function syncOrbit(): void {
+  const deck = root.querySelector<HTMLElement>('#orbitDeck');
+  if (!deck) return;
+
+  for (const card of deck.querySelectorAll<HTMLElement>('.oracle-card')) {
+    const index = Number(card.dataset.cardIndex ?? '-1');
+    if (!Number.isInteger(index) || index < 0) continue;
+    card.classList.remove('slot-0', 'slot--1', 'slot-1', 'slot-far');
+    card.classList.add(cardSlot(index, activeCard, reviewTotal));
+    const active = index === activeCard;
+    card.classList.toggle('is-active', active);
+    const actions = card.querySelector<HTMLElement>('.oracle-actions');
+    if (actions) actions.hidden = !(active && card.classList.contains('pending'));
+  }
+
+  const counter = root.querySelector<HTMLElement>('#orbitCounter');
+  if (counter) counter.textContent = reviewTotal ? `${activeCard + 1} / ${reviewTotal}` : '0 / 0';
+
+  root.querySelectorAll<HTMLElement>('.orbit-dot').forEach((dot, index) => {
+    const active = index === activeCard;
+    dot.classList.toggle('is-active', active);
+    dot.setAttribute('aria-pressed', String(active));
+  });
+}
+
+async function render(): Promise<void> {
+  const view = root.querySelector<HTMLElement>('#view');
+  if (!view) return;
+
+  const statsBefore = await svc().stats();
+
+  if (route === 'inbox') {
+    const inbox = await svc().listInbox();
+    view.innerHTML = inboxView({
+      entries: filterInbox(inbox, inboxFilter),
+      filter: inboxFilter,
+      counts: {
+        total: inbox.length,
+        aiPending: inbox.filter((entry) => entry.aiStatus === 'none').length,
+        duplicate: inbox.filter((entry) => entry.duplicateOf !== null).length,
+        aiError: inbox.filter((entry) => entry.aiStatus === 'error').length,
+      },
+    });
+  } else if (route === 'review') {
+    const today = await svc().today();
+    reviewTotal = today.total;
+    normalizeActive();
+    view.innerHTML = reviewView({
+      date: today.date,
+      reviews: today.reviews,
+      total: today.total,
+      done: today.done,
+      activeCard,
+      archivedCount: statsBefore.archived,
+    });
+  } else if (route === 'archive') {
+    view.innerHTML = archiveView({
+      query: searchQuery,
+      entries: await svc().searchArchive(searchQuery),
+    });
+  } else {
+    const [settings, stats] = await Promise.all([svc().getSettings(), svc().stats()]);
+    view.innerHTML = settingsView({
+      settings,
+      stats,
+      aiStatus,
+      aiError,
+      petEnabled: companion?.isEnabled() ?? true,
+      isDesktop: Boolean(desktopStorage),
+      storageLocation: desktopStorage?.location.currentDir ?? null,
+      page: settingsPage,
+      storageUsage: await estimateStorageUsage(),
+      version: `v${__APP_VERSION__}`,
+    });
+  }
+
+  syncNav(statsBefore.inbox);
+  syncFab();
+  if (route === 'review') syncOrbit();
+  else reviewTotal = 0;
+
+  // 首次 today() 会生成当日牌阵，statsBefore 取得过早，必须重取 dueToday。
+  dueToday = route === 'review' ? (await svc().stats()).dueToday : statsBefore.dueToday;
+  refreshCompanion();
+}
+
+async function estimateStorageUsage(): Promise<string | null> {
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    return estimate?.usage != null ? formatBytes(estimate.usage) : null;
+  } catch {
+    return null;
+  }
+}
+
+function showFatal(error: unknown): void {
+  const view = root.querySelector<HTMLElement>('#view');
+  if (!view) return;
+  view.innerHTML = emptyState(
+    '本地数据暂时打不开',
+    errorMessage(error, '未知错误'),
+  );
+}
+
+function go(next: Route): Promise<void> {
+  route = next;
+  // 设置 Tab 导航进入时总是回到根页，不复原子页。
+  if (next === 'settings') settingsPage = 'root';
+  closeSheet();
+  return render().catch(showFatal);
+}
+
+function openSheet(html: string, mode: SheetMode): void {
+  const dialog = sheetDialog();
+  const panel = sheetPanel();
+  if (!dialog || !panel) return;
+  panel.innerHTML = html;
+  sheetMode = mode;
+  dialog.setAttribute(
+    'aria-label',
+    mode === 'capture' ? '收一条' : mode === 'edit' ? '编辑条目' : '详情与操作',
+  );
+  if (!dialog.open) dialog.showModal();
+}
+
+function closeSheet(): void {
+  const dialog = sheetDialog();
+  const wasCapture = sheetMode === 'capture';
+  if (dialog?.open) dialog.close();
+  const panel = sheetPanel();
+  if (panel) panel.innerHTML = '';
+  sheetRequest += 1;
+  sheetMode = null;
+  detailId = null;
+  if (wasCapture) refreshCompanion();
+}
+
+function focusCapture(): void {
+  window.setTimeout(() => {
+    root.querySelector<HTMLTextAreaElement>('#sheetPanel textarea[name="content"]')?.focus();
+  }, 30);
+}
+
+function openCapture(): void {
+  if (sheetMode === 'capture' && sheetDialog()?.open) {
+    focusCapture();
+    return;
+  }
+  sheetRequest += 1;
+  openSheet(captureFormHtml(), 'capture');
+  focusCapture();
+  refreshCompanion('capture');
+}
+
+async function openDetail(id: string): Promise<void> {
+  const request = ++sheetRequest;
+  const entry = await svc().getEntry(id);
+  if (request !== sheetRequest) return;
+  if (!entry) {
+    toast('这条内容已经不在了');
+    return;
+  }
+  detailId = id;
+  openSheet(archiveDetailHtml(entry), 'detail');
+}
+
+async function openEdit(id: string): Promise<void> {
+  const request = ++sheetRequest;
+  const entry = await svc().getEntry(id);
+  if (request !== sheetRequest) return;
+  if (!entry) {
+    toast('这条内容已经不在了');
+    return;
+  }
+  if (entry.status === 'discarded') {
+    toast('已丢弃的条目先恢复再编辑');
+    return;
+  }
+  openSheet(editEntryFormHtml(entry), 'edit');
+}
+
+function parseTags(value: string): string[] {
+  return value
+    .split(/[,，、\n]/)
+    .map((tag) => tag.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+}
+
+async function loadAiStatus(): Promise<void> {
+  try {
+    aiStatus = await fetchAiStatus();
+    aiError = null;
+  } catch (error) {
+    aiStatus = null;
+    aiError = errorMessage(error, '无法读取 AI 状态');
+  }
+}
+
+async function refreshAiStatus(): Promise<void> {
+  await loadAiStatus();
+  if (route === 'settings') await render().catch(showFatal);
+}
+
+async function ensureAiConsent(): Promise<boolean> {
+  const settings = await svc().getSettings();
+  if (settings.aiConsentAt) return true;
+  if (!aiStatus) await loadAiStatus();
+  if (!aiStatus) {
+    toast('无法确认 AI 配置，已取消发送');
+    return false;
+  }
+  if (!aiStatus.configured) return true;
+
+  const accepted = window.confirm(
+    '首次使用真实 AI 整理，需要把当前条目的标题、正文和类型发给你本机的代理；代理只把正文前 6000 字符转给你配置的 AI 接口（默认 DeepSeek，模型 deepseek-flash）。\n\n不会上传整个档案库，也不会自动存档或丢弃。\n\n同意状态会保存在本机，可在设置页撤销。\n\n同意并继续吗？',
+  );
+  if (!accepted) {
+    toast('已取消，AI 没有发送任何内容');
+    return false;
+  }
+  await svc().updateSettings({ aiConsentAt: new Date().toISOString() });
+  return true;
+}
+
+async function runFetch(id: string): Promise<void> {
+  if (fetching.has(id)) return;
+  fetching.add(id);
+  try {
+    const entry = await svc().getEntry(id);
+    if (!entry?.sourceUrl) {
+      toast('这条没有可抓取的链接');
+      return;
+    }
+    try {
+      await svc().markFetchPending(id);
+      await render().catch(showFatal);
+      const content = await fetchLinkContent(entry.sourceUrl);
+      await svc().applyFetchResult(id, content);
+      toast('正文已离线保存');
+    } catch (error) {
+      const message = errorMessage(error, '抓取失败，链接已保留');
+      try {
+        await svc().markFetchError(id, message);
+      } catch {
+        // 条目可能在抓取期间被删除。
+      }
+      toast(message);
+    } finally {
+      await render().catch(showFatal);
+      if (sheetMode === 'detail' && detailId === id) await openDetail(id);
+    }
+  } finally {
+    fetching.delete(id);
+  }
+}
+
+async function runAi(id: string): Promise<void> {
+  if (aiRunning.has(id)) return;
+  aiRunning.add(id);
+  try {
+    const settings = await svc().getSettings();
+    if (!settings.aiEnabled) {
+      toast('先在设置里启用 AI 整理');
+      return;
+    }
+    if (!(await ensureAiConsent())) return;
+    const entry = await svc().getEntry(id);
+    if (!entry) {
+      toast('这条内容已经不在了');
+      return;
+    }
+
+    try {
+      await svc().markAiPending(id);
+      await render().catch(showFatal);
+      const result = await enrichEntry({
+        title: entry.title,
+        text: entry.content || entry.sourceUrl || '',
+        sourceType: entry.sourceType,
+      });
+      await svc().applyAiResult(id, result.enrichment, result.model, result.mode);
+      aiError = null;
+      const truncatedNote = result.truncated
+        ? '（正文超过 6000 字，只发送了前 6000 字）'
+        : '';
+      toast(
+        result.mode === 'mock'
+          ? `已用模拟 AI 整理（本机生成）${truncatedNote}`
+          : `AI 已整理 · ${result.model}${truncatedNote}`,
+      );
+    } catch (error) {
+      const message = errorMessage(error, 'AI 整理失败');
+      try {
+        await svc().markAiError(id, message);
+      } catch {
+        // 条目可能在整理期间被删除。
+      }
+      aiError = message;
+      toast(`AI 整理失败：${message}`);
+    } finally {
+      await render().catch(showFatal);
+      if (sheetMode === 'detail' && detailId === id) await openDetail(id);
+    }
+  } finally {
+    aiRunning.delete(id);
+  }
+}
+
+async function refreshArchiveResults(): Promise<void> {
+  if (route !== 'archive') return;
+  const token = ++archiveSearchToken;
+  const entries = await svc().searchArchive(searchQuery);
+  if (token !== archiveSearchToken || route !== 'archive') return;
+  const results = root.querySelector<HTMLElement>('#archiveResults');
+  if (results) results.innerHTML = archiveListHtml(searchQuery, entries);
+  const count = root.querySelector<HTMLElement>('#archiveCount');
+  if (count) {
+    count.textContent = searchQuery
+      ? `找到 ${entries.length} 条`
+      : `共 ${entries.length} 条已存档`;
+  }
+}
+
+async function changeDataDir(dir: string | null): Promise<void> {
+  if (!desktopStorage) return;
+  const target = dir ?? desktopStorage.location.defaultDir;
+  const confirmed = window.confirm(
+    `把数据移动到：\n${target}\n\n完成后会自动重新加载。确定继续吗？`,
+  );
+  if (!confirmed) return;
+
+  try {
+    await desktopStorage.changeDirectory(dir);
+    window.location.reload();
+  } catch (error) {
+    window.alert(
+      `无法更改数据目录：${errorMessage(error, '未知错误')}\n\n将继续使用原来的位置。`,
+    );
+    window.location.reload();
+  }
+}
+
+async function handleAction(
+  action: string,
+  id: string | undefined,
+  element?: HTMLElement,
+): Promise<void> {
+  switch (action) {
+    case 'open-capture':
+      openCapture();
+      return;
+    case 'close-capture':
+    case 'close-detail':
+    case 'close-edit':
+    case 'close-sheet':
+      closeSheet();
+      return;
+    case 'settings-open': {
+      const page = escapeSettingsPage(element?.dataset.page);
+      if (!page) return;
+      settingsPage = page;
+      await render().catch(showFatal);
+      return;
+    }
+    case 'settings-back':
+      settingsPage = 'root';
+      await render().catch(showFatal);
+      return;
+    case 'go-inbox':
+      await go('inbox');
+      return;
+    case 'inbox-filter': {
+      const filter = element?.dataset.filter;
+      if (filter === 'all' || filter === 'pending' || filter === 'duplicate' || filter === 'ai-error') {
+        inboxFilter = filter;
+        await render().catch(showFatal);
+      }
+      return;
+    }
+    case 'open-detail':
+      if (id) await openDetail(id);
+      return;
+    case 'edit-entry':
+      if (id) await openEdit(id);
+      return;
+    case 'fetch-link':
+      if (id) await runFetch(id);
+      return;
+    case 'run-ai':
+      if (id) await runAi(id);
+      return;
+    case 'archive': {
+      if (!id) return;
+      await svc().archiveEntry(id);
+      closeSheet();
+      toast('已存档，已进入回顾池');
+      await render().catch(showFatal);
+      companion?.celebrate();
+      return;
+    }
+    case 'discard': {
+      if (!id) return;
+      const entry = await svc().getEntry(id);
+      if (!entry) return;
+      await svc().discardEntry(id);
+      closeSheet();
+      await render().catch(showFatal);
+      toast(entry.status === 'archived' ? '已移出档案' : '已丢弃', {
+        label: '撤销',
+        action: 'undo-discard',
+        id,
+      });
+      return;
+    }
+    case 'undo-discard': {
+      if (!id) return;
+      await svc().restoreEntry(id);
+      toast('已撤销');
+      await render().catch(showFatal);
+      return;
+    }
+    case 'restore': {
+      if (!id) return;
+      await svc().restoreEntry(id);
+      closeSheet();
+      toast('已恢复');
+      await render().catch(showFatal);
+      return;
+    }
+    case 'toggle-review': {
+      if (!id) return;
+      const excluded = element?.dataset.excluded === 'true';
+      await svc().setReviewExcluded(id, excluded);
+      toast(excluded ? '已排除回顾' : '已加入回顾');
+      await render().catch(showFatal);
+      if (sheetMode === 'detail') await openDetail(id);
+      return;
+    }
+    case 'delete-entry': {
+      if (!id) return;
+      const entry = await svc().getEntry(id);
+      if (!entry) return;
+      const confirmed = window.confirm(
+        `永久删除「${entry.title}」？\n\n这会同时删除它的回顾记录，无法恢复。`,
+      );
+      if (!confirmed) return;
+      await svc().deleteEntry(id);
+      closeSheet();
+      toast('已永久删除');
+      await render().catch(showFatal);
+      return;
+    }
+    case 'done':
+    case 'skip': {
+      if (!id) return;
+      closeSheet();
+      await svc().markReview(id, action === 'done' ? 'done' : 'skipped');
+      const progress = await svc().today();
+      const nextPending = progress.reviews.findIndex((view) => view.review.status === 'pending');
+      if (nextPending >= 0) activeCard = nextPending;
+      await render().catch(showFatal);
+      if (action === 'done') companion?.celebrate();
+      return;
+    }
+    case 'select-card': {
+      const index = Number(element?.dataset.index ?? '-1');
+      if (!Number.isInteger(index) || index < 0) return;
+      if (index === activeCard) {
+        const entryId = element?.closest<HTMLElement>('.oracle-card')?.dataset.entryId;
+        if (entryId) await openDetail(entryId);
+        return;
+      }
+      activeCard = index;
+      normalizeActive();
+      syncOrbit();
+      return;
+    }
+    case 'orbit-prev':
+      activeCard -= 1;
+      normalizeActive();
+      syncOrbit();
+      return;
+    case 'orbit-next':
+      activeCard += 1;
+      normalizeActive();
+      syncOrbit();
+      return;
+    case 'orbit-dot': {
+      const index = Number(element?.dataset.index ?? '-1');
+      if (!Number.isInteger(index) || index < 0) return;
+      activeCard = index;
+      normalizeActive();
+      syncOrbit();
+      return;
+    }
+    case 'export-json': {
+      const json = await svc().exportJson();
+      download(`knowtree-${localDateKey()}.json`, json, 'application/json');
+      toast('已导出 JSON 备份');
+      return;
+    }
+    case 'export-markdown': {
+      const markdown = await svc().exportMarkdown();
+      download(`knowtree-${localDateKey()}.md`, markdown, 'text/markdown');
+      toast('已导出 Markdown');
+      return;
+    }
+    case 'check-ai':
+      await refreshAiStatus();
+      toast(
+        aiStatus?.configured
+          ? `本地代理已配置 ${aiStatus.model}；发送时才会连接上游`
+          : aiError ?? '当前使用模拟 AI',
+      );
+      return;
+    case 'revoke-ai-consent': {
+      const confirmed = window.confirm('撤回 AI 授权？下次使用真实 AI 前会再次询问。');
+      if (!confirmed) return;
+      await svc().updateSettings({ aiConsentAt: null });
+      aiError = null;
+      toast('已撤回 AI 授权');
+      await render().catch(showFatal);
+      return;
+    }
+    case 'choose-directory': {
+      const dir = await pickDirectory();
+      if (dir) await changeDataDir(dir);
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+root.addEventListener('click', (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+
+  const routeButton = target.closest<HTMLElement>('[data-route]');
+  const next = routeButton?.dataset.route ? escapeRoute(routeButton.dataset.route) : null;
+  if (next) {
+    void go(next);
+    return;
+  }
+
+  const actionButton = target.closest<HTMLElement>('[data-action]');
+  if (actionButton?.dataset.action) {
+    void handleAction(
+      actionButton.dataset.action,
+      actionButton.dataset.id,
+      actionButton,
+    ).catch((error) => {
+      toast(errorMessage(error, '操作失败'));
+    });
+  }
+});
+
+root.addEventListener('submit', (event) => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  event.preventDefault();
+
+  if (form.dataset.form === 'capture') {
+    const data = new FormData(form);
+    const content = String(data.get('content') ?? '').trim();
+    const sourceUrl = String(data.get('sourceUrl') ?? '').trim();
+    const title = String(data.get('title') ?? '').trim();
+    if (!content && !sourceUrl) {
+      toast('先写点什么，或贴一个链接');
+      return;
+    }
+
+    void (async () => {
+      try {
+        const entry = await svc().capture({
+          title,
+          content: content || sourceUrl,
+          sourceUrl: sourceUrl || null,
+        });
+        form.reset();
+        closeSheet();
+        toast('已收进收件箱');
+        await go('inbox');
+        if (entry.sourceType === 'link' && entry.sourceUrl) void runFetch(entry.id);
+      } catch (error) {
+        toast(errorMessage(error, '收下失败'));
+      }
+    })();
+    return;
+  }
+
+  if (form.dataset.form === 'edit-entry') {
+    const data = new FormData(form);
+    const id = String(data.get('id') ?? '');
+    const mode = String(data.get('mode') ?? 'inbox');
+    const title = String(data.get('title') ?? '').trim();
+    if (!id) return;
+
+    void (async () => {
+      try {
+        if (mode === 'archive') {
+          await svc().updateArchiveDetails(id, {
+            title,
+            summary: String(data.get('summary') ?? ''),
+            tags: parseTags(String(data.get('tags') ?? '')),
+          });
+        } else {
+          await svc().updateInboxEntry(id, {
+            title,
+            content: String(data.get('content') ?? ''),
+          });
+        }
+        closeSheet();
+        toast('已保存');
+        await render().catch(showFatal);
+        await openDetail(id);
+      } catch (error) {
+        toast(errorMessage(error, '保存失败'));
+      }
+    })();
+    return;
+  }
+
+  if (form.dataset.form === 'archive-search') {
+    const data = new FormData(form);
+    searchQuery = String(data.get('query') ?? '').trim();
+    void refreshArchiveResults().catch(showFatal);
+    return;
+  }
+});
+
+let settingsSaveQueue: Promise<void> = Promise.resolve();
+
+/**
+ * 设置子页改动即时保存；补丁只含当前表单实际存在的字段，串行化避免
+ * updateSettings 先读后写互相覆盖。
+ */
+function saveSettingsChange(form: HTMLFormElement): Promise<void> {
+  const patch = buildSettingsPatch(form);
+  const hasNotificationChange = Object.hasOwn(patch, 'notificationsEnabled');
+  const wantsNotifications = patch.notificationsEnabled === true;
+
+  const task = settingsSaveQueue
+    .then(async () => {
+      // 只在通知开关由关闭→开启时请求权限；已开启状态下改数量/时间不请求。
+      if (hasNotificationChange && wantsNotifications) {
+        const current = await svc().getSettings();
+        if (!current.notificationsEnabled) {
+          if (notificationsSupported()) {
+            patch.notificationsEnabled = await requestNotificationPermission();
+            if (!patch.notificationsEnabled) toast('浏览器没有授予通知权限');
+          } else {
+            patch.notificationsEnabled = false;
+            toast('当前环境不支持本地通知');
+          }
+        }
+      }
+
+      await svc().updateSettings(patch);
+      // 权限被拒/不支持时，复选框要按保存后的真实状态复位。
+      if (hasNotificationChange && wantsNotifications && patch.notificationsEnabled === false) {
+        await render().catch(showFatal);
+      }
+      if (hasNotificationChange) void scheduleReminder().catch(() => {});
+    })
+    .catch((error) => {
+      toast(errorMessage(error, '保存失败'));
+    });
+  settingsSaveQueue = task;
+  return task;
+}
+
+root.addEventListener('input', (event) => {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || !input.matches('.archive-search__input')) return;
+  searchQuery = input.value;
+  window.clearTimeout(archiveSearchTimer);
+  archiveSearchTimer = window.setTimeout(() => {
+    void refreshArchiveResults().catch(showFatal);
+  }, 180);
+});
+
+root.addEventListener('change', (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)) return;
+
+  if (target instanceof HTMLInputElement && target.matches('[data-pet-enabled]')) {
+    companion?.setEnabled(target.checked);
+    toast(target.checked ? '灵狐回来了' : '已收起灵狐');
+    return;
+  }
+
+  if (target instanceof HTMLInputElement && target.matches('[data-import]')) {
+    const file = target.files?.[0];
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      toast('文件超过 50MB，已取消导入');
+      target.value = '';
+      return;
+    }
+    void file
+      .text()
+      .then((text) => svc().importLegacyJson(text))
+      .then(async (result) => {
+        toast(`导入 ${result.imported} 条，跳过 ${result.skipped} 条`);
+        await render().catch(showFatal);
+      })
+      .catch((error) => toast(errorMessage(error, '导入失败')))
+      .finally(() => {
+        target.value = '';
+      });
+    return;
+  }
+
+  const settingsForm = target.closest('form[data-form="settings"]');
+  if (!(settingsForm instanceof HTMLFormElement)) return;
+  void saveSettingsChange(settingsForm);
+});
+
+document.addEventListener('keydown', (event) => {
+  if (route !== 'review') return;
+  if (sheetDialog()?.open) return;
+  const target = event.target;
+  if (target instanceof Element && target.closest('.pet-mount')) return;
+  if (
+    target instanceof HTMLElement
+    && (target.matches('input, textarea, select') || target.isContentEditable)
+  ) {
+    return;
+  }
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    activeCard -= 1;
+    normalizeActive();
+    syncOrbit();
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    activeCard += 1;
+    normalizeActive();
+    syncOrbit();
+  }
+});
+
+async function scheduleReminder(): Promise<void> {
+  window.clearTimeout(reminderTimer);
+  const settings: Settings = await svc().getSettings();
+  if (!settings.notificationsEnabled || !notificationsSupported()) return;
+  if (!isDesktopShell() && Notification.permission !== 'granted') return;
+
+  const now = new Date();
+  const next = nextReminderAt(now, settings.notificationTime);
+  reminderTimer = window.setTimeout(() => {
+    void (async () => {
+      try {
+        // 提醒前触发生成当日牌阵。
+        await svc().today();
+        const stats: Stats = await svc().stats();
+        const todayKey = localDateKey();
+        if (
+          stats.dueToday > 0
+          && window.localStorage.getItem('knowtree:last-notified') !== todayKey
+        ) {
+          await showReminder(stats.dueToday);
+          window.localStorage.setItem('knowtree:last-notified', todayKey);
+        }
+      } finally {
+        void scheduleReminder().catch(() => {});
+      }
+    })().catch(() => {});
+  }, Math.max(0, next.getTime() - now.getTime()));
+}
+
+async function bootstrap(): Promise<void> {
+  if (isDesktopShell()) {
+    desktopStorage = await openDesktopStorage();
+    service = new KnowTreeService(desktopStorage.repository);
+  } else {
+    service = new KnowTreeService(new IndexedDbRepository());
+  }
+  await svc().recoverInterruptedJobs();
+
+  const dialog = sheetDialog();
+  dialog?.addEventListener('click', (event) => {
+    if (event.target === dialog) closeSheet();
+  });
+  dialog?.addEventListener('close', () => {
+    // close() 会异步派发 close 事件；若保存后立刻重开详情，事件到达时 dialog 已再次打开，
+    // 此时不能清空刚渲染的详情面板。
+    if (dialog.open) return;
+    const wasCapture = sheetMode === 'capture';
+    sheetRequest += 1;
+    sheetMode = null;
+    detailId = null;
+    const panel = sheetPanel();
+    if (panel) panel.innerHTML = '';
+    if (wasCapture) refreshCompanion();
+  });
+
+  companion = mountCompanion({
+    onNavigate(target) {
+      if (target === 'capture') {
+        openCapture();
+        return;
+      }
+      void go('review');
+    },
+    onNotice: toast,
+    onEnabledChange(enabled) {
+      const toggle = root.querySelector<HTMLInputElement>('[data-pet-enabled]');
+      if (toggle) toggle.checked = enabled;
+    },
+  });
+
+  await render();
+  void refreshAiStatus();
+  void scheduleReminder().catch(() => {});
+}
+
+shell();
+const loading = root.querySelector<HTMLElement>('#view');
+if (loading) {
+  loading.innerHTML = emptyState('正在打开本地收件箱', '只读取这台设备上的文件。');
+}
+void bootstrap().catch(showFatal);
