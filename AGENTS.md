@@ -88,6 +88,13 @@ git pull --ff-only origin develop
 
 ## 4. 中文提交规范
 
+首次克隆后执行：
+
+```powershell
+git config --local commit.template .gitmessage
+git config --local core.hooksPath .githooks
+```
+
 标题格式：
 
 ```text

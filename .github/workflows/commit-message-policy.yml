@@ -1,0 +1,50 @@
+name: 提交信息检查
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-commit-message:
+    name: 检查中文提交格式
+    runs-on: ubuntu-latest
+    steps:
+      - name: 获取完整提交历史
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 校验 PR 提交
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            echo "手动触发仅用于验证工作流可达；提交格式校验在 PR 中执行。"
+            exit 0
+          fi
+
+          failed=0
+          while IFS= read -r commit; do
+            subject=$(git show -s --format=%s "$commit")
+            case "$subject" in
+              Merge*) continue ;;
+            esac
+
+            if [[ ! "$subject" =~ ^(feat|fix|refactor|test|docs|chore|perf)\((api|web|local|db|docs|repo)\):\ .+$ ]]; then
+              echo "::error::提交 $commit 标题不合规：$subject"
+              failed=1
+              continue
+            fi
+
+            if ! SUBJECT="$subject" python3 -c 'import os,re,sys; sys.exit(0 if re.search(r"[\u4e00-\u9fff]", os.environ["SUBJECT"]) else 1)'; then
+              echo "::error::提交 $commit 摘要必须包含中文：$subject"
+              failed=1
+            fi
+          done < <(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")
+
+          exit "$failed"

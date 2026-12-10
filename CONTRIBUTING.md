@@ -56,6 +56,13 @@ git switch -c test/<scope> develop
 
 ## 提交格式
 
+首次克隆仓库后启用提交模板和校验：
+
+```powershell
+git config --local commit.template .gitmessage
+git config --local core.hooksPath .githooks
+```
+
 ```text
 type(scope): 中文摘要
 ```

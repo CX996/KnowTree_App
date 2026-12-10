@@ -1,0 +1,20 @@
+#!/bin/sh
+
+subject=$(sed -n '1p' "$1")
+
+case "$subject" in
+  Merge*)
+    exit 0
+    ;;
+esac
+
+if ! printf '%s\n' "$subject" | grep -Eq '^(feat|fix|refactor|test|docs|chore|perf)\((api|web|local|db|docs|repo)\): .+$'; then
+  echo "提交标题不符合规范：type(scope): 中文摘要" >&2
+  echo "示例：feat(api): 增加安全链接抓取" >&2
+  exit 1
+fi
+
+if ! printf '%s\n' "$subject" | grep -Pq '[\x{4e00}-\x{9fff}]'; then
+  echo "提交摘要必须包含中文说明。" >&2
+  exit 1
+fi
