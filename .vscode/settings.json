@@ -7,8 +7,21 @@
     ".claude": true,
     ".superpowers": true,
     ".vercel": true,
+    ".github": true,
+    ".githooks": true,
+    ".vscode": true,
+    ".env.example": true,
+    ".env.local": true,
+    ".gitignore": true,
+    ".gitmessage": true,
     "artifacts": true,
     "apps/local/src-tauri/gen": true,
     "supabase/.temp": true
+  },
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.expand": false,
+  "explorer.fileNesting.patterns": {
+    "README.md": "AGENTS.md,CONTRIBUTING.md",
+    "package.json": "pnpm-lock.yaml,pnpm-workspace.yaml,tsconfig.json,vercel.json"
   }
 }

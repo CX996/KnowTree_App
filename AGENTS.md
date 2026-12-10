@@ -17,9 +17,8 @@
 | `docs/product/` | 产品方案 |
 | `docs/superpowers/specs/` | 已确认的设计稿 |
 | `docs/superpowers/plans/` | 可执行实施计划 |
-| `scripts/` | 构建、验证和仓库自动化脚本 |
+| `scripts/` | 构建、验证、仓库自动化和本地 mock 脚本 |
 | `supabase/migrations/` | 数据库迁移，只追加，不修改已发布的旧迁移 |
-| `tools/` | 开发辅助工具，不承载生产业务 |
 | `api/index.js` | Vercel 入口，不放业务逻辑 |
 
 通用目录约定：

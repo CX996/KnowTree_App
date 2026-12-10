@@ -55,7 +55,7 @@
 - `01-Docs/设计/UI初版设计.html`
 - `01-Docs/接口/后端接口契约.md`
 - `02-Design/references/`
-- `03-Code/mock/`，迁移为 `tools/`
+- `03-Code/mock/`，迁移为 `scripts/mock/`
 
 行业标准要求：
 
@@ -81,7 +81,6 @@
 │  ├─ api/                 # 原 01-Docs/接口
 │  ├─ ops/                 # 部署、环境和上线手册
 │  └─ superpowers/specs/   # 设计与实施规格
-├─ tools/                  # 原 03-Code/mock
 ├─ scripts/                # 部署预检等可执行工具
 ├─ supabase/
 ├─ api/index.js           # Vercel 共享 Serverless API 入口

@@ -35,7 +35,7 @@
 - Move: `01-Docs/设计/UI初版设计.html` -> `docs/design/UI初版设计.html`
 - Move: `01-Docs/接口/后端接口契约.md` -> `docs/api/后端接口契约.md`
 - Move: `02-Design/references/` -> `docs/design/references/`
-- Move: `03-Code/mock/` -> `tools/mock/`
+- Move: `03-Code/mock/` -> `scripts/mock/`
 - Delete: `01-Docs/产品/v0.3-产品方案.html`
 - Delete: `01-Docs/归档/整合预览.html`
 - Delete: `01-Docs/接口/前端接入报告.md`
@@ -79,7 +79,7 @@ const required = [
   'docs/api/后端接口契约.md',
   'docs/design/DESIGN-设计契约.md',
   'docs/design/references',
-  'tools/mock/server.js',
+  'scripts/mock/server.js',
   'supabase/migrations/20261102055337_init_knowtree.sql',
 ];
 const legacy = [
@@ -815,7 +815,7 @@ apps/web       production static web
 apps/api       production Express API
 docs/          product, design, API and operations docs
 design/        visual references
-tools/         local mock tools
+scripts/mock/  local mock tools
 supabase/      config and migrations
 scripts/       deployment preflight
 api/           Vercel Serverless API entry

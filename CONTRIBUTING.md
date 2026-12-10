@@ -118,7 +118,8 @@ docs/product/        产品方案
 docs/superpowers/    设计稿与实施计划
 scripts/             自动化脚本
 supabase/migrations/ 只追加数据库迁移
-tools/               开发辅助工具
 ```
+
+本地 mock 服务位于 `scripts/mock/`，不单独占用根目录。
 
 生成目录 `dist/`、`build/`、`debug/`、日志和本地数据库不得提交。未来原生模块使用 `native/<module>/`，其内部再区分 `src/`、`include/`、`public/include/`、`public/lib/`、`test/` 和 `docs/`。

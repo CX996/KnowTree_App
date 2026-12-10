@@ -9,7 +9,7 @@
 现有技术边界默认成立：
 
 - `apps/api`、`apps/web`、`apps/local` 是应用源码。
-- `docs`、`scripts`、`supabase`、`tools` 是标准工程目录。
+- `docs`、`scripts`、`supabase` 是标准工程目录。
 - 根 `api/index.js` 是 Vercel 和 `apps/api` 之间的部署入口。
 - `.github`、`.githooks` 和根配置文档属于正常仓库控制面。
 - 根 `design/references` 只有视觉参考图，与 `docs/design` 职责重复。
@@ -28,7 +28,7 @@
 - 不移动根 `api/index.js`，避免改变 Vercel Serverless 入口。
 - 不删除本地 `.env.local`、`.vercel`、依赖或验证截图。
 - 不重命名应用包，不拆分业务模块。
-- 不在本阶段重构 `tools/mock`。
+- 不重构 mock 服务行为，只把单文件服务迁移到 `scripts/mock/`。
 
 ## 选择方案
 
@@ -37,7 +37,7 @@
 - 将 `design/references/` 使用 `git mv` 移至 `docs/design/references/`。
 - 更新当前 README 和仍用于执行的路径说明。
 - 新增受版本控制的 `.vscode/settings.json`，隐藏生成物和本地工具目录。
-- 保留 `api/`、`apps/`、`docs/`、`scripts/`、`supabase/`、`tools/`。
+- 保留 `api/`、`apps/`、`docs/`、`scripts/`、`supabase/`。
 
 目标根结构：
 
@@ -60,7 +60,8 @@
 │  └─ superpowers/
 ├─ scripts/
 ├─ supabase/
-├─ tools/
+├─ scripts/
+│  └─ mock/
 ├─ AGENTS.md
 ├─ CONTRIBUTING.md
 ├─ README.md
