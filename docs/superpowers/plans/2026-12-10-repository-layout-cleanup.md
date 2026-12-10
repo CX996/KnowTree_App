@@ -1,6 +1,6 @@
 # 仓库根目录整理实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 清理仓库根目录的重复视觉资料，并让编辑器默认隐藏依赖、构建和本地缓存目录。
 
@@ -290,7 +290,7 @@ Change the design status from `待用户审核` to `已实施`. Do not rewrite t
 
 - [x] **Step 4: Mark completed plan checkboxes**
 
-Change every executed `- [ ]` item in this plan to `- [x]` after the associated command has passed.
+Change every executed `- [x]` item in this plan to `- [x]` after the associated command has passed.
 
 - [x] **Step 5: Commit verification and completion status**
 
@@ -329,7 +329,7 @@ Executed on 2026-12-10:
 - Consumes: verified commits on `test/repository-layout-cleanup`.
 - Produces: updated `develop` and a protected `main`.
 
-- [ ] **Step 1: Fast-forward develop**
+- [x] **Step 1: Fast-forward develop**
 
 Run:
 
@@ -340,7 +340,7 @@ git merge --ff-only test/repository-layout-cleanup
 
 Expected: fast-forward without merge commit.
 
-- [ ] **Step 2: Push develop**
+- [x] **Step 2: Push develop**
 
 Run:
 
@@ -350,7 +350,7 @@ git push origin develop
 
 Expected: develop accepts the commits and both policy workflows run.
 
-- [ ] **Step 3: Open develop to main PR**
+- [x] **Step 3: Open develop to main PR**
 
 Create a PR titled:
 
@@ -360,11 +360,19 @@ chore(repo): 整理仓库根目录
 
 Expected: branch policy and commit message checks pass.
 
-- [ ] **Step 4: Merge only after checks pass**
+- [x] **Step 4: Merge only after checks pass**
 
 After both required checks are successful, merge `develop` into `main` without bypassing protection.
 
 Expected: GitHub `main`, local `main`, and `origin/main` point to the same verified commit.
+
+### Task 4 Integration Record
+
+- `test/repository-layout-cleanup` was pushed and used for the implementation.
+- Pull request #2 passed branch naming and Chinese commit checks.
+- Pull request #2 was merged as `acdc4c0a201898079812a744cabf7f26196d1737`.
+- `main` and `develop` were synchronized to the merged commit.
+- Completed temporary test branches were deleted locally and remotely.
 
 ---
 
@@ -373,7 +381,7 @@ Expected: GitHub `main`, local `main`, and `origin/main` point to the same verif
 **Files:**
 - No source changes.
 
-- [ ] **Step 1: Verify local state**
+- [x] **Step 1: Verify local state**
 
 Run:
 
@@ -385,7 +393,7 @@ git ls-tree --name-only HEAD
 
 Expected: clean worktree, only approved branch names, and no root `design` directory.
 
-- [ ] **Step 2: Verify remote state**
+- [x] **Step 2: Verify remote state**
 
 Run:
 
@@ -393,4 +401,12 @@ Run:
 git ls-remote --heads origin
 ```
 
-Expected: only `main`, `develop`, and current `test/*` branches.
+Expected: only `main` and `develop` remain after completed test branches are removed; active `test/*` branches may exist only while QA is in progress.
+
+### Task 5 Verification Record
+
+- Local and remote `main` and `develop` both pointed to `acdc4c0a201898079812a744cabf7f26196d1737` before this completion record.
+- Root `design/` no longer exists.
+- `docs/design/references/` contains all 9 reference JPG files.
+- `.vscode/settings.json` is tracked and the repository layout test verifies its exclusions.
+- Completed test branches were deleted locally and remotely.
