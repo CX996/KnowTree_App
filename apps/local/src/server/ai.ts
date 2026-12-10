@@ -11,6 +11,8 @@ const DEFAULT_BASE_URL = 'https://api.deepseek.com';
 const MAX_TITLE = 200;
 const MAX_RESPONSE_CHARS = 2_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+const MAX_TREE_PATHS = 200;
+const MAX_TREE_PATH = 80;
 const SOURCE_TYPES: readonly EntrySourceType[] = ['text', 'link', 'file'];
 
 export interface AiConfig {
@@ -23,6 +25,7 @@ export interface NormalizedAiRequest {
   title: string;
   text: string;
   sourceType: EntrySourceType;
+  tree: string[];
   truncated: boolean;
 }
 
@@ -44,6 +47,8 @@ const SYSTEM_PROMPT = [
   'discard 只是建议，不是删除动作；不确定时用 unsure。',
   'reason 用一句中文说明建议理由。',
   'duplicateHint 没有重复就返回 null。',
+  'node 是节点建议：没有合适的现有节点时返回 null；有则返回 {"path":["一级","二级"],"confidence":0到1,"reason":"一句中文"}。',
+  'node.path 优先从用户提供的现有树路径中选择；没有合适的现有节点时，可以给出最多 3 段的新路径，每段不超过 20 字。',
 ].join('\n');
 
 export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
@@ -77,10 +82,19 @@ export function normalizeAiRequest(input: unknown): NormalizedAiRequest {
   const sourceType = SOURCE_TYPES.includes(record.sourceType as EntrySourceType)
     ? (record.sourceType as EntrySourceType)
     : 'text';
+  const tree = Array.isArray(record.tree)
+    ? record.tree
+        .filter((path): path is string => typeof path === 'string')
+        .map((path) => path.trim())
+        .filter(Boolean)
+        .slice(0, MAX_TREE_PATHS)
+        .map((path) => path.slice(0, MAX_TREE_PATH))
+    : [];
   return {
     title,
     text: source.slice(0, AI_MAX_TEXT),
     sourceType,
+    tree,
     truncated: source.length > AI_MAX_TEXT,
   };
 }
@@ -182,6 +196,7 @@ export async function enrichWithAi(
           title: request.title,
           text: request.text,
           sourceType: request.sourceType,
+          tree: request.tree,
         }),
       },
     ],

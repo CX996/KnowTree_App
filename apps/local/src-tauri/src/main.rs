@@ -26,7 +26,8 @@ fn main() {
             ai::ai_config_get,
             ai::ai_config_save,
             ai::ai_config_clear,
-            ai::ai_test
+            ai::ai_test,
+            ai::ai_enrich
         ])
         .setup(|app| {
             // 关闭窗口只是隐藏，提醒继续在后台跑；退出走托盘菜单。

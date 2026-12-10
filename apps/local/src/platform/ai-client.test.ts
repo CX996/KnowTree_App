@@ -87,10 +87,10 @@ describe('enrichEntry', () => {
     expect(result.enrichment.summary).toContain('一段足够长的正文');
   });
 
-  it('sends only title/text/sourceType to the local proxy', async () => {
+  it('sends title/text/sourceType and the current tree to the local proxy', async () => {
     let body: Record<string, unknown> | null = null;
     const result = await enrichEntry(
-      { title: '标题', text: '正文', sourceType: 'link' },
+      { title: '标题', text: '正文', sourceType: 'link', tree: ['技术 / 机器人'] },
       async (input, init) => {
         if (input === '/api/ai/status') {
           return jsonResponse({ configured: true, model: 'deepseek-flash', mode: 'real' });
@@ -100,9 +100,67 @@ describe('enrichEntry', () => {
       },
     );
 
-    expect(body).toEqual({ title: '标题', text: '正文', sourceType: 'link' });
+    expect(body).toEqual({
+      title: '标题',
+      text: '正文',
+      sourceType: 'link',
+      tree: ['技术 / 机器人'],
+    });
     expect(result.mode).toBe('real');
     expect(result.enrichment.summary).toBe('真实摘要');
+  });
+
+  it('uses the native AI channel on desktop and keeps the node suggestion', async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
+    const result = await enrichEntry(
+      { title: '标题', text: '正文', sourceType: 'link', tree: ['技术 / 机器人'] },
+      undefined,
+      async (command, args) => {
+        calls.push({ command, args });
+        return {
+          enrichment: {
+            ...realPayload.enrichment,
+            node: { path: ['技术', '机器人'], confidence: 0.8, reason: '同主题' },
+          },
+          model: 'deepseek-flash',
+          truncated: false,
+        };
+      },
+    );
+
+    expect(calls[0]?.command).toBe('ai_enrich');
+    expect(calls[0]?.args).toEqual({
+      title: '标题',
+      text: '正文',
+      sourceType: 'link',
+      tree: ['技术 / 机器人'],
+    });
+    expect(result.mode).toBe('real');
+    expect(result.enrichment.node).toEqual({
+      path: ['技术', '机器人'],
+      confidence: 0.8,
+      reason: '同主题',
+    });
+  });
+
+  it('falls back to mock when the native channel has no key', async () => {
+    const result = await enrichEntry(
+      { title: '标题', text: '一段足够长的正文，用来生成模拟整理结果。' },
+      undefined,
+      async () => {
+        throw { code: 'AI_NOT_CONFIGURED', message: '还没有配置 AI Key' };
+      },
+    );
+    expect(result.mode).toBe('mock');
+    expect(result.model).toBe('mock-local');
+  });
+
+  it('maps native errors without exposing the key', async () => {
+    await expect(
+      enrichEntry({ title: '标题', text: '正文' }, undefined, async () => {
+        throw { code: 'AI_TIMEOUT', message: 'AI 请求超时' };
+      }),
+    ).rejects.toMatchObject({ code: 'AI_TIMEOUT', message: 'AI 请求超时' });
   });
 
   it('falls back to mock if the key disappears between status and request', async () => {

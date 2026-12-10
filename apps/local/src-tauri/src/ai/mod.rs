@@ -1,9 +1,25 @@
 pub mod client;
 pub mod config;
+pub mod enrich;
 
 use chrono::Utc;
 use serde::Serialize;
 use tauri::AppHandle;
+
+#[derive(Debug, Serialize)]
+pub struct AiCommandError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl AiCommandError {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
 
 #[tauri::command]
 pub fn ai_config_get(app: AppHandle) -> Result<config::AiConfigView, String> {
@@ -61,4 +77,38 @@ pub async fn ai_test(
         message: "连接成功，配置已保存".to_string(),
         config,
     })
+}
+
+#[tauri::command]
+pub async fn ai_enrich(
+    app: AppHandle,
+    title: String,
+    text: String,
+    source_type: String,
+    tree: Vec<String>,
+) -> Result<enrich::AiEnrichResult, AiCommandError> {
+    let config = config::load(&app)
+        .map_err(|message| AiCommandError::new("AI_REQUEST_FAILED", message))?;
+    if !config.configured {
+        return Err(AiCommandError::new(
+            "AI_NOT_CONFIGURED",
+            "还没有配置 AI Key，使用模拟 AI",
+        ));
+    }
+    let key = config::read_key()
+        .map_err(|message| AiCommandError::new("AI_REQUEST_FAILED", message))?
+        .ok_or_else(|| AiCommandError::new("AI_NOT_CONFIGURED", "还没有配置 AI Key"))?;
+
+    enrich::enrich(
+        &config.base_url,
+        &config.model,
+        &key,
+        enrich::EnrichInput {
+            title: &title,
+            text: &text,
+            source_type: &source_type,
+            tree: &tree,
+        },
+    )
+    .await
 }

@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import {
   AI_MODEL,
   AiError,
@@ -7,6 +8,7 @@ import {
   type AiErrorCode,
 } from '../core/ai';
 import type { EntrySourceType } from '../core/types';
+import { isDesktopShell } from './notifications';
 
 export interface AiStatus {
   configured: boolean;
@@ -20,6 +22,15 @@ export interface AiRunResult {
   mode: 'real' | 'mock';
   truncated: boolean;
 }
+
+export interface AiEnrichInput {
+  title: string;
+  text: string;
+  sourceType?: EntrySourceType;
+  tree?: string[];
+}
+
+export type InvokeLike = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -79,6 +90,50 @@ function mockResult(input: { title: string; text: string }): AiRunResult {
   };
 }
 
+function nativeError(error: unknown): AiError {
+  if (typeof error === 'object' && error !== null) {
+    const record = error as { code?: unknown; message?: unknown };
+    if (ERROR_CODES.includes(record.code as AiErrorCode)) {
+      return new AiError(
+        record.code as AiErrorCode,
+        typeof record.message === 'string' ? record.message : 'AI 请求失败',
+      );
+    }
+  }
+  return new AiError(
+    'AI_REQUEST_FAILED',
+    typeof error === 'string' ? error : '无法连接本机 AI 通道',
+  );
+}
+
+async function nativeEnrich(input: AiEnrichInput, invokeImpl: InvokeLike): Promise<AiRunResult> {
+  let payload: unknown;
+  try {
+    payload = await invokeImpl('ai_enrich', {
+      title: input.title,
+      text: input.text,
+      sourceType: input.sourceType ?? 'text',
+      tree: input.tree ?? [],
+    });
+  } catch (error) {
+    const mapped = nativeError(error);
+    if (mapped.code === 'AI_NOT_CONFIGURED') return mockResult(input);
+    throw mapped;
+  }
+
+  const record = payload as {
+    enrichment?: unknown;
+    model?: unknown;
+    truncated?: unknown;
+  };
+  return {
+    enrichment: parseAiEnrichment(record?.enrichment),
+    model: typeof record?.model === 'string' ? record.model : AI_MODEL,
+    mode: 'real',
+    truncated: Boolean(record?.truncated),
+  };
+}
+
 /**
  * 浏览器只调用同源本地代理。
  * 未配置 Key 或代理不可用（如打包后的 Tauri 没有 /api）时使用模拟 AI；
@@ -86,9 +141,14 @@ function mockResult(input: { title: string; text: string }): AiRunResult {
  * 只有状态确认已配置后，enrich 的真实错误才会上抛，不伪装成功。
  */
 export async function enrichEntry(
-  input: { title: string; text: string; sourceType?: EntrySourceType },
+  input: AiEnrichInput,
   fetchImpl: FetchLike = fetch,
+  invokeImpl?: InvokeLike,
 ): Promise<AiRunResult> {
+  if (invokeImpl || isDesktopShell()) {
+    return nativeEnrich(input, invokeImpl ?? invoke);
+  }
+
   let status: AiStatus;
   try {
     status = await fetchAiStatus(fetchImpl);
@@ -105,6 +165,7 @@ export async function enrichEntry(
         title: input.title,
         text: input.text,
         sourceType: input.sourceType ?? 'text',
+        tree: input.tree ?? [],
       }),
       // 35s 短于服务端 30s×2 的最坏情况，v0.1 接受：宁可如实报超时也不让 UI 长期无响应。
       signal: AbortSignal.timeout(35_000),

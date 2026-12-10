@@ -91,9 +91,45 @@ describe('enrichWithAi', () => {
       title: '标题',
       text: '正文',
       sourceType: 'link',
+      tree: [],
     });
     expect(result.enrichment.summary).toBe('摘要');
     expect(result.model).toBe('deepseek-flash');
+  });
+
+  it('passes sanitized tree paths and parses the node suggestion', async () => {
+    let requestBody: Record<string, unknown> | null = null;
+    const payload = JSON.stringify({
+      ...(JSON.parse(validEnrichment) as Record<string, unknown>),
+      node: { path: ['技术', '机器人'], confidence: 0.82, reason: '同主题' },
+    });
+    const fetchImpl = async (
+      _input: string | URL | Request,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return completion(payload);
+    };
+
+    const result = await enrichWithAi(
+      {
+        title: '标题',
+        text: '正文',
+        tree: ['技术 / 机器人', '   ', 42, 'x'.repeat(120)],
+      },
+      config,
+      fetchImpl,
+    );
+
+    const body = requestBody as Record<string, unknown> | null;
+    const messages = (body?.messages ?? []) as Array<{ role: string; content: string }>;
+    const user = JSON.parse(messages[1]?.content ?? '') as Record<string, unknown>;
+    expect(user.tree).toEqual(['技术 / 机器人', 'x'.repeat(80)]);
+    expect(result.enrichment.node).toEqual({
+      path: ['技术', '机器人'],
+      confidence: 0.82,
+      reason: '同主题',
+    });
   });
 
   it('returns AI_INVALID_RESPONSE for non-JSON content', async () => {
