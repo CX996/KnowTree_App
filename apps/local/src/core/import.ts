@@ -1,3 +1,4 @@
+import { parseNodeSuggestion } from '@knowtree/contract';
 import type {
   AiStatus,
   AiSuggestion,
@@ -81,6 +82,21 @@ function mapSourceType(raw: unknown, captureType: CaptureType): EntrySourceType 
   return 'text';
 }
 
+function parseImportedNodeSuggestion(value: unknown): Entry['aiNodeSuggestion'] {
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return parseNodeSuggestion(value);
+  } catch {
+    return null;
+  }
+}
+
 /** 把旧版 KnowTree 导出或 v2 导出的一条记录映射到本地模型。 */
 export function normalizeLegacyEntry(
   raw: unknown,
@@ -147,6 +163,10 @@ export function normalizeLegacyEntry(
     aiModel: asString(record.ai_model) || null,
     aiUpdatedAt: parseIsoOrNull(record.ai_updated_at),
     aiDuplicateHint: asString(record.ai_duplicate_hint) || null,
+    nodeId: asString(record.node_id) || asString(record.nodeId) || null,
+    aiNodeSuggestion: parseImportedNodeSuggestion(
+      record.ai_node ?? record.aiNodeSuggestion ?? record.ai_node_json,
+    ),
     manualEditedAt: parseIsoOrNull(record.manual_edited_at),
     createdAt,
     updatedAt,

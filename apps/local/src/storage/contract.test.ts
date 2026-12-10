@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EntryFilter } from '../core/repository';
+import type { Node } from '../core/types';
 import { makeEntry, makeReview, makeSettings } from '../test/factories';
 import { repositoryHarnesses } from '../test/repositories';
 
@@ -36,6 +37,12 @@ describe.each(repositoryHarnesses)('Repository 契约：$name', ({ create }) => 
       aiModel: 'deepseek-flash',
       aiUpdatedAt: '2026-11-18T08:05:00.000Z',
       aiDuplicateHint: 'older-entry',
+      nodeId: 'node-tech',
+      aiNodeSuggestion: {
+        path: ['技术', '机器人'],
+        confidence: 0.82,
+        reason: '与机器人系列同主题',
+      },
       manualEditedAt: '2026-11-18T08:06:00.000Z',
       archivedAt: '2026-11-18T08:10:00.000Z',
       lastServedAt: '2026-11-18T09:00:00.000Z',
@@ -161,5 +168,52 @@ describe.each(repositoryHarnesses)('Repository 契约：$name', ({ create }) => 
     await repo.putSettings(settings);
 
     expect(await repo.getSettings()).toEqual(settings);
+  });
+
+  it('保存节点、按节点计数并列出档案', async () => {
+    const repo = await create();
+    const root: Node = {
+      id: 'node-tech',
+      parentId: null,
+      name: '技术',
+      sortOrder: 0,
+      origin: 'manual',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const child: Node = {
+      id: 'node-robot',
+      parentId: root.id,
+      name: '机器人',
+      sortOrder: 0,
+      origin: 'ai',
+      createdAt: '2026-12-01T01:00:00.000Z',
+      updatedAt: '2026-12-01T01:00:00.000Z',
+    };
+
+    await repo.putNode(root);
+    await repo.putNode(child);
+    await repo.putEntry(makeEntry({ id: 'a', status: 'archived', nodeId: child.id }));
+    await repo.putEntry(makeEntry({ id: 'b', status: 'archived', nodeId: null }));
+    await repo.putEntry(makeEntry({ id: 'c', status: 'inbox', nodeId: child.id }));
+    await repo.putEntry(makeEntry({ id: 'd', status: 'discarded', nodeId: child.id }));
+
+    expect(await repo.listNodes()).toEqual([root, child]);
+    expect(await repo.getNode(child.id)).toEqual(child);
+    expect(await repo.getNode('missing')).toBeNull();
+
+    const counts = await repo.countEntriesByNode();
+    expect(counts.get(child.id)).toBe(1);
+    expect(counts.get(root.id)).toBeUndefined();
+
+    expect((await repo.listEntriesByNode(child.id)).map((entry) => entry.id)).toEqual(['a']);
+    expect((await repo.listEntriesByNode(null)).map((entry) => entry.id)).toEqual(['b']);
+
+    await repo.putNode({ ...child, name: '智能机器人', updatedAt: '2026-12-02T00:00:00.000Z' });
+    expect((await repo.getNode(child.id))?.name).toBe('智能机器人');
+
+    await repo.deleteNode(child.id);
+    expect(await repo.getNode(child.id)).toBeNull();
+    expect(await repo.listNodes()).toEqual([root]);
   });
 });

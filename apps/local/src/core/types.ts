@@ -1,3 +1,5 @@
+import type { AiNodeSuggestionDTO } from '@knowtree/contract';
+
 export type EntrySourceType = 'text' | 'link' | 'file';
 export type EntryStatus = 'inbox' | 'archived' | 'discarded';
 export type CaptureType = 'text' | 'link' | 'image' | 'pdf' | 'docx';
@@ -5,6 +7,18 @@ export type FetchStatus = 'none' | 'pending' | 'done' | 'error';
 export type AiStatus = 'none' | 'pending' | 'done' | 'error' | 'mock';
 export type AiSuggestion = 'archive' | 'review' | 'discard' | 'unsure';
 export type ReviewStatus = 'pending' | 'done' | 'skipped';
+
+export type AiNodeSuggestion = AiNodeSuggestionDTO;
+
+export interface Node {
+  id: string;
+  parentId: string | null;
+  name: string;
+  sortOrder: number;
+  origin: 'manual' | 'ai';
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface Entry {
   id: string;
@@ -36,6 +50,8 @@ export interface Entry {
   aiModel: string | null;
   aiUpdatedAt: string | null;
   aiDuplicateHint: string | null;
+  nodeId: string | null;
+  aiNodeSuggestion: AiNodeSuggestion | null;
   manualEditedAt: string | null;
   createdAt: string;
   updatedAt: string;

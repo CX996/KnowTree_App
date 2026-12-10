@@ -1,3 +1,4 @@
+import { parseNodeSuggestion } from '@knowtree/contract';
 import type {
   AiStatus,
   AiSuggestion,
@@ -72,6 +73,21 @@ function parseTags(value: unknown): string[] {
     .slice(0, 8);
 }
 
+function parseAiNodeSuggestion(value: unknown): Entry['aiNodeSuggestion'] {
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return parseNodeSuggestion(value);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 把 IndexedDB 或旧导出里的记录补成当前 Entry。
  * 旧记录没有 status 时按“已存档”处理；旧 archivedAt 非空时默认排除回顾，
@@ -118,6 +134,10 @@ export function normalizeStoredEntry(raw: unknown): Entry | null {
     aiModel: asText(record.aiModel),
     aiUpdatedAt: asText(record.aiUpdatedAt),
     aiDuplicateHint: asText(record.aiDuplicateHint),
+    nodeId: asText(record.nodeId) || asText(record.node_id) || null,
+    aiNodeSuggestion: parseAiNodeSuggestion(
+      pick(record, 'aiNodeSuggestion', 'ai_node', 'ai_node_json'),
+    ),
     manualEditedAt: asText(record.manualEditedAt),
     createdAt,
     updatedAt: asText(record.updatedAt) ?? createdAt,

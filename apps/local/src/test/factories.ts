@@ -32,6 +32,8 @@ export function makeEntry(overrides: Partial<Entry> = {}): Entry {
     aiModel: null,
     aiUpdatedAt: null,
     aiDuplicateHint: null,
+    nodeId: null,
+    aiNodeSuggestion: null,
     manualEditedAt: null,
     createdAt,
     updatedAt: createdAt,

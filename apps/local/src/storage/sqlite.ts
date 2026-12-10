@@ -1,3 +1,4 @@
+import { parseNodeSuggestion } from '@knowtree/contract';
 import type { EntryFilter, Repository } from '../core/repository';
 import { ftsEligible, likePattern, toFtsQuery } from '../core/search';
 import type {
@@ -6,6 +7,7 @@ import type {
   CaptureType,
   Entry,
   FetchStatus,
+  Node,
   Review,
   ReviewStatus,
   Settings,
@@ -53,7 +55,19 @@ interface EntryRow {
   ai_model: string | null;
   ai_updated_at: string | null;
   ai_duplicate_hint: string | null;
+  node_id: string | null;
+  ai_node_json: string | null;
   manual_edited_at: string | null;
+}
+
+interface NodeRow {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  sort_order: number;
+  origin: string;
+  created_at: string;
+  updated_at: string;
 }
 
 interface ReviewRow {
@@ -109,6 +123,18 @@ const SCHEMA = [
     ai_duplicate_hint TEXT,
     manual_edited_at TEXT
   )`,
+  `CREATE TABLE IF NOT EXISTS nodes (
+    id TEXT PRIMARY KEY,
+    parent_id TEXT REFERENCES nodes(id) ON DELETE RESTRICT,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    origin TEXT NOT NULL DEFAULT 'manual',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS nodes_sibling_name
+    ON nodes (IFNULL(parent_id, ''), name COLLATE NOCASE)`,
+  'CREATE INDEX IF NOT EXISTS nodes_by_parent ON nodes (parent_id, sort_order)',
   `CREATE TABLE IF NOT EXISTS reviews (
     id TEXT PRIMARY KEY,
     entry_id TEXT NOT NULL,
@@ -149,6 +175,8 @@ const ENTRY_MIGRATIONS: Array<[string, string]> = [
   ['ai_model', 'TEXT'],
   ['ai_updated_at', 'TEXT'],
   ['ai_duplicate_hint', 'TEXT'],
+  ['node_id', 'TEXT'],
+  ['ai_node_json', 'TEXT'],
   ['manual_edited_at', 'TEXT'],
 ];
 
@@ -196,6 +224,8 @@ const ENTRY_COLUMNS = [
   'ai_model',
   'ai_updated_at',
   'ai_duplicate_hint',
+  'node_id',
+  'ai_node_json',
   'manual_edited_at',
 ] as const;
 
@@ -252,6 +282,8 @@ function rowToEntry(row: EntryRow): Entry {
     aiModel: row.ai_model === null ? null : String(row.ai_model),
     aiUpdatedAt: row.ai_updated_at === null ? null : String(row.ai_updated_at),
     aiDuplicateHint: row.ai_duplicate_hint === null ? null : String(row.ai_duplicate_hint),
+    nodeId: row.node_id === null ? null : String(row.node_id),
+    aiNodeSuggestion: parseAiNodeSuggestion(row.ai_node_json),
     manualEditedAt: row.manual_edited_at === null ? null : String(row.manual_edited_at),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -261,6 +293,27 @@ function rowToEntry(row: EntryRow): Entry {
     weight: Number(row.weight),
     archivedAt: row.archived_at === null ? null : String(row.archived_at),
   };
+}
+
+function rowToNode(row: NodeRow): Node {
+  return {
+    id: String(row.id),
+    parentId: row.parent_id === null ? null : String(row.parent_id),
+    name: String(row.name),
+    sortOrder: Number(row.sort_order),
+    origin: row.origin === 'ai' ? 'ai' : 'manual',
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+function parseAiNodeSuggestion(value: unknown): Entry['aiNodeSuggestion'] {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    return parseNodeSuggestion(JSON.parse(value));
+  } catch {
+    return null;
+  }
 }
 
 function rowToReview(row: ReviewRow): Review {
@@ -312,6 +365,8 @@ function entryValues(entry: Entry): unknown[] {
     entry.aiModel,
     entry.aiUpdatedAt,
     entry.aiDuplicateHint,
+    entry.nodeId,
+    entry.aiNodeSuggestion ? JSON.stringify(entry.aiNodeSuggestion) : null,
     entry.manualEditedAt,
   ];
 }
@@ -541,6 +596,75 @@ export class SqliteRepository implements Repository {
     }
     await this.db.execute('DELETE FROM reviews WHERE entry_id = ?', [id]);
     await this.db.execute('DELETE FROM entries WHERE id = ?', [id]);
+  }
+
+  async listNodes(): Promise<Node[]> {
+    await this.initialize();
+    const rows = await this.db.select<NodeRow>(
+      'SELECT * FROM nodes ORDER BY sort_order ASC, created_at ASC, id ASC',
+    );
+    return rows.map(rowToNode);
+  }
+
+  async getNode(id: string): Promise<Node | null> {
+    await this.initialize();
+    const rows = await this.db.select<NodeRow>('SELECT * FROM nodes WHERE id = ? LIMIT 1', [id]);
+    return rows.length ? rowToNode(rows[0]!) : null;
+  }
+
+  async putNode(node: Node): Promise<void> {
+    await this.initialize();
+    await this.db.execute(
+      `INSERT INTO nodes (id, parent_id, name, sort_order, origin, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         parent_id = excluded.parent_id,
+         name = excluded.name,
+         sort_order = excluded.sort_order,
+         origin = excluded.origin,
+         updated_at = excluded.updated_at`,
+      [
+        node.id,
+        node.parentId,
+        node.name,
+        node.sortOrder,
+        node.origin,
+        node.createdAt,
+        node.updatedAt,
+      ],
+    );
+  }
+
+  async deleteNode(id: string): Promise<void> {
+    await this.initialize();
+    await this.db.execute('DELETE FROM nodes WHERE id = ?', [id]);
+  }
+
+  // 知识树只展示档案：只统计/返回 status === 'archived' 的条目。
+  async countEntriesByNode(): Promise<Map<string, number>> {
+    await this.initialize();
+    const rows = await this.db.select<{ node_id: string; count: number }>(
+      `SELECT node_id, COUNT(*) AS count FROM entries
+       WHERE status = 'archived' AND node_id IS NOT NULL GROUP BY node_id`,
+    );
+    return new Map(rows.map((row) => [String(row.node_id), Number(row.count)]));
+  }
+
+  // 知识树只展示档案：只统计/返回 status === 'archived' 的条目。
+  async listEntriesByNode(nodeId: string | null): Promise<Entry[]> {
+    await this.initialize();
+    const rows =
+      nodeId === null
+        ? await this.db.select<EntryRow>(
+            `SELECT * FROM entries WHERE status = 'archived' AND node_id IS NULL
+             ORDER BY saved_at DESC, id DESC`,
+          )
+        : await this.db.select<EntryRow>(
+            `SELECT * FROM entries WHERE status = 'archived' AND node_id = ?
+             ORDER BY saved_at DESC, id DESC`,
+            [nodeId],
+          );
+    return rows.map(rowToEntry);
   }
 
   async listReviews(date: string): Promise<Review[]> {
