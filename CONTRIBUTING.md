@@ -1,6 +1,6 @@
 # 知树项目贡献规范
 
-本项目只使用中文提交说明，并保持 `main`、`develop`、`test` 三类分支。
+本项目只使用中文提交说明。`main`、`develop` 为长期分支，`test/` 为临时测试分支命名空间。
 
 ## 分支约定
 
@@ -8,7 +8,6 @@
 | --- | --- | --- |
 | `main` | 生产 | 只合并已经验证的 `develop` |
 | `develop` | 日常集成 | 功能、修复、文档和测试按小提交进入 |
-| `test` | 测试基线 | 从 `develop` 更新 |
 | `test/<scope>` | 临时测试 | 可并行多个，测试完成后删除 |
 
 测试分支 scope 使用小写英文和连字符：
@@ -18,6 +17,8 @@ test/mobile-capture-inbox
 test/safe-fetch
 test/desktop-import
 ```
+
+Git 不能同时存在 `test` 和 `test/<scope>` 引用，因此禁止创建单独的 `test` 分支。测试基线始终取最新的 `develop`。
 
 ## 每日流程
 

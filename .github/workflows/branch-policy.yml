@@ -20,12 +20,12 @@ jobs:
           BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
           BASE_BRANCH: ${{ github.base_ref }}
         run: |
-          if [[ ! "$BRANCH_NAME" =~ ^(main|develop|test|test/[a-z0-9][a-z0-9-]*)$ ]]; then
-            echo "::error::分支名 '$BRANCH_NAME' 不合规。只允许 main、develop、test 或 test/<小写英文功能名>。"
+          if [[ ! "$BRANCH_NAME" =~ ^(main|develop|test/[a-z0-9][a-z0-9-]*)$ ]]; then
+            echo "::error::分支名 '$BRANCH_NAME' 不合规。只允许 main、develop 或 test/<小写英文功能名>。"
             exit 1
           fi
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" && ! "$BASE_BRANCH" =~ ^(main|develop|test)$ ]]; then
-            echo "::error::PR 目标分支 '$BASE_BRANCH' 不合规。只允许合并到 main、develop 或 test。"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" && ! "$BASE_BRANCH" =~ ^(main|develop)$ ]]; then
+            echo "::error::PR 目标分支 '$BASE_BRANCH' 不合规。只允许合并到 main 或 develop。"
             exit 1
           fi
           echo "分支名 '$BRANCH_NAME' 符合规范。"
