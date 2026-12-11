@@ -2,6 +2,7 @@
 
 mod ai;
 mod storage;
+mod update;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -27,7 +28,9 @@ fn main() {
             ai::ai_config_save,
             ai::ai_config_clear,
             ai::ai_test,
-            ai::ai_enrich
+            ai::ai_enrich,
+            update::update_check,
+            update::open_external
         ])
         .setup(|app| {
             // 关闭窗口只是隐藏，提醒继续在后台跑；退出走托盘菜单。

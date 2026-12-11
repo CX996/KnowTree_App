@@ -633,9 +633,9 @@ describe('settingsView', () => {
     expect(desktop).not.toContain('存储占用');
   });
 
-  it('shows the app version on the about page', () => {
+  it('shows the app version and update controls on the about page', () => {
     const html = settingsView({
-      settings: makeSettings(),
+      settings: makeSettings({ updateUrl: 'http://10.0.0.8/knowtree/latest.json' }),
       stats: emptyStats,
       aiStatus: { configured: true, model: 'deepseek-flash', mode: 'real' },
       aiError: null,
@@ -647,8 +647,63 @@ describe('settingsView', () => {
       version: 'v0.1.0',
     });
     expect(html).toContain('v0.1.0');
-    expect(html).toContain('先收下来，再决定要不要留下。没有账号，没有云端，没有静默上传。');
+    expect(html).toContain('name="updateUrl"');
+    expect(html).toContain('http://10.0.0.8/knowtree/latest.json');
+    expect(html).toContain('data-action="check-update"');
+    expect(html).toContain('不会自动安装');
     expect(html).toContain('data-action="settings-back"');
+  });
+
+  it('renders an available update and escapes its text', () => {
+    const html = settingsView({
+      settings: makeSettings(),
+      stats: emptyStats,
+      aiStatus: { configured: true, model: 'deepseek-flash', mode: 'real' },
+      aiError: null,
+      petEnabled: true,
+      isDesktop: false,
+      storageLocation: null,
+      page: 'about',
+      storageUsage: null,
+      version: 'v0.1.0',
+      update: {
+        checking: false,
+        error: null,
+        result: {
+          status: 'update',
+          currentVersion: '0.1.0',
+          latestVersion: '0.2.0',
+          notes: '<b>更新说明</b>',
+          downloadUrl: 'http://10.0.0.8/knowtree/KnowTree-0.2.0.zip',
+          sha256: 'a'.repeat(64),
+        },
+      },
+    });
+    expect(html).toContain('发现新版本');
+    expect(html).toContain('v0.2.0');
+    expect(html).toContain('&lt;b&gt;更新说明&lt;/b&gt;');
+    expect(html).not.toContain('<b>更新说明</b>');
+    expect(html).toContain('data-action="open-update"');
+    expect(html).toContain(`data-url="http://10.0.0.8/knowtree/KnowTree-0.2.0.zip"`);
+    expect(html).toContain('SHA-256');
+  });
+
+  it('shows update check errors without raw HTML', () => {
+    const html = settingsView({
+      settings: makeSettings(),
+      stats: emptyStats,
+      aiStatus: null,
+      aiError: null,
+      petEnabled: true,
+      isDesktop: true,
+      storageLocation: null,
+      page: 'about',
+      storageUsage: null,
+      version: 'v0.1.0',
+      update: { checking: false, result: null, error: '<img src=x onerror=alert(1)>' },
+    });
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).not.toContain('<img src=x');
   });
 });
 
@@ -663,6 +718,18 @@ describe('settingsPatchFromForm', () => {
     const data = new FormData();
     data.append('aiEnabled', 'on');
     expect(settingsPatchFromForm(data)).toEqual({ aiEnabled: true });
+  });
+
+  it('trims a present update url and keeps an empty value as empty', () => {
+    const data = new FormData();
+    data.append('updateUrl', ' http://10.0.0.8/knowtree/latest.json ');
+    expect(settingsPatchFromForm(data)).toEqual({
+      updateUrl: 'http://10.0.0.8/knowtree/latest.json',
+    });
+
+    const empty = new FormData();
+    empty.append('updateUrl', '   ');
+    expect(settingsPatchFromForm(empty)).toEqual({ updateUrl: '' });
   });
 
   it('returns an empty patch for an empty form', () => {

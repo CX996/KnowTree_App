@@ -14,6 +14,7 @@ import {
   type AiConfigView,
 } from './platform/ai-config';
 import { fetchLinkContent } from './platform/content-client';
+import { checkForUpdate, normalizeWebUrl, openUpdateLink } from './platform/update-client';
 import {
   isDesktopShell,
   nextReminderAt,
@@ -36,7 +37,12 @@ import { captureFormHtml } from './views/capture';
 import { inboxView } from './views/inbox';
 import { organizeCardHtml, organizeIntroHtml, organizeSummaryHtml } from './views/organize';
 import { cardSlot, reviewView } from './views/review';
-import { buildSettingsPatch, settingsView, type SettingsPage } from './views/settings';
+import {
+  buildSettingsPatch,
+  settingsView,
+  type SettingsPage,
+  type UpdateViewState,
+} from './views/settings';
 import { deleteNodeFormHtml, nodeDrawerHtml, nodeFormHtml, treePageHtml } from './views/tree';
 
 type Route = 'inbox' | 'tree' | 'review' | 'settings';
@@ -68,6 +74,7 @@ let aiStatus: AiStatus | null = null;
 let aiConfig: AiConfigView | null = null;
 let aiError: string | null = null;
 let settingsPage: SettingsPage = 'root';
+let updateState: UpdateViewState = { checking: false, error: null, result: null };
 const fetching = new Set<string>();
 
 interface OrganizeFailure {
@@ -300,6 +307,7 @@ async function render(): Promise<void> {
       storageUsage: await estimateStorageUsage(),
       version: `v${__APP_VERSION__}`,
       aiConfig,
+      update: updateState,
     });
   }
 
@@ -1210,6 +1218,49 @@ async function handleAction(
       if (dir) await changeDataDir(dir);
       return;
     }
+    case 'check-update': {
+      const input = root.querySelector<HTMLInputElement>('input[name="updateUrl"]');
+      let manifestUrl: string;
+      try {
+        manifestUrl = normalizeWebUrl(input?.value ?? '', '更新清单地址');
+        await svc().updateSettings({ updateUrl: manifestUrl });
+      } catch (error) {
+        updateState = {
+          checking: false,
+          result: null,
+          error: errorMessage(error, '保存更新地址失败'),
+        };
+        await render().catch(showFatal);
+        return;
+      }
+
+      updateState = { checking: true, result: null, error: null };
+      await render().catch(showFatal);
+      try {
+        const result = await checkForUpdate(manifestUrl, __APP_VERSION__);
+        updateState = { checking: false, result, error: null };
+      } catch (error) {
+        updateState = {
+          checking: false,
+          result: null,
+          error: errorMessage(error, '检查更新失败'),
+        };
+      }
+      if (route === 'settings' && settingsPage === 'about') {
+        await render().catch(showFatal);
+      }
+      return;
+    }
+    case 'open-update': {
+      const url = element?.dataset.url;
+      if (!url) return;
+      try {
+        await openUpdateLink(url);
+      } catch (error) {
+        toast(errorMessage(error, '无法打开下载地址'));
+      }
+      return;
+    }
     default:
       return;
   }
@@ -1408,6 +1459,11 @@ root.addEventListener('submit', (event) => {
     return;
   }
 
+  if (form.dataset.form === 'settings') {
+    void saveSettingsChange(form);
+    return;
+  }
+
   if (form.dataset.form === 'ai-config') {
     void (async () => {
       try {
@@ -1450,6 +1506,10 @@ let settingsSaveQueue: Promise<void> = Promise.resolve();
  */
 function saveSettingsChange(form: HTMLFormElement): Promise<void> {
   const patch = buildSettingsPatch(form);
+  if (Object.hasOwn(patch, 'updateUrl')) {
+    // 地址变了，上次的检查结果就不再对应当前配置。
+    updateState = { checking: false, result: null, error: null };
+  }
   const hasNotificationChange = Object.hasOwn(patch, 'notificationsEnabled');
   const wantsNotifications = patch.notificationsEnabled === true;
 
@@ -1472,6 +1532,10 @@ function saveSettingsChange(form: HTMLFormElement): Promise<void> {
       await svc().updateSettings(patch);
       // 权限被拒/不支持时，复选框要按保存后的真实状态复位。
       if (hasNotificationChange && wantsNotifications && patch.notificationsEnabled === false) {
+        await render().catch(showFatal);
+      }
+      // 地址保存后清掉旧的检查结果，避免展示与当前地址不相符的升级提示。
+      if (Object.hasOwn(patch, 'updateUrl')) {
         await render().catch(showFatal);
       }
       if (hasNotificationChange) void scheduleReminder().catch(() => {});

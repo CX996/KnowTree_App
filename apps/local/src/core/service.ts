@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aiEnabled: true,
   aiConsentAt: null,
   aiLastError: null,
+  updateUrl: '',
 };
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;

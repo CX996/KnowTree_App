@@ -67,6 +67,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     aiEnabled: true,
     aiConsentAt: null,
     aiLastError: null,
+    updateUrl: '',
     ...overrides,
   };
 }

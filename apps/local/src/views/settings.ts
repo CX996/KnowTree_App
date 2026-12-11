@@ -1,12 +1,24 @@
 import type { Settings, Stats } from '../core/types';
 import type { AiStatus } from '../platform/ai-client';
+import type { UpdateCheckResult } from '../platform/update-client';
 import { escapeHtml, formatDateTime } from '../ui/format';
 
 export type SettingsPage = 'root' | 'review' | 'ai' | 'companion' | 'data' | 'about';
 
 export type SettingsPatch = Partial<
-  Pick<Settings, 'dailyCount' | 'notificationTime' | 'notificationsEnabled' | 'aiEnabled'>
+  Pick<
+    Settings,
+    'dailyCount' | 'notificationTime' | 'notificationsEnabled' | 'aiEnabled' | 'updateUrl'
+  >
 >;
+
+export interface UpdateViewState {
+  checking: boolean;
+  error: string | null;
+  result: UpdateCheckResult | null;
+}
+
+const EMPTY_UPDATE_STATE: UpdateViewState = { checking: false, error: null, result: null };
 
 /**
  * 从子页表单提取设置补丁：只包含表单里实际存在的字段，缺失字段不填默认值，
@@ -20,6 +32,7 @@ export function settingsPatchFromForm(data: FormData): SettingsPatch {
   if (data.has('notificationsEnabled')) {
     patch.notificationsEnabled = data.get('notificationsEnabled') === 'on';
   }
+  if (data.has('updateUrl')) patch.updateUrl = String(data.get('updateUrl') ?? '').trim();
   return patch;
 }
 
@@ -59,6 +72,7 @@ export interface SettingsViewInput {
   storageUsage: string | null;
   version: string;
   aiConfig?: AiConfigForm | null;
+  update?: UpdateViewState;
 }
 
 function aiStateText(status: AiStatus | null): string {
@@ -311,18 +325,65 @@ function dataPage(input: SettingsViewInput): string {
   </section>`;
 }
 
+export function updateStatusHtml(state: UpdateViewState): string {
+  if (state.checking) {
+    return '<p class="settings-group__hint" role="status">正在检查更新…</p>';
+  }
+  if (state.error) {
+    return `<p class="settings-error" role="alert">${escapeHtml(state.error)}</p>`;
+  }
+  const result = state.result;
+  if (!result) return '';
+  if (result.status === 'latest') {
+    return `<p class="settings-group__hint" role="status">已是最新版本：v${escapeHtml(result.latestVersion)}。</p>`;
+  }
+
+  return `<section class="settings-group update-card" role="status">
+    <div class="settings-row">
+      <span class="settings-row__label">发现新版本</span>
+      <span class="settings-row__value">v${escapeHtml(result.latestVersion)}</span>
+    </div>
+    ${result.notes ? `<p class="update-card__notes">${escapeHtml(result.notes)}</p>` : ''}
+    ${
+      result.downloadUrl
+        ? `<button class="settings-row" type="button" data-action="open-update" data-url="${escapeHtml(result.downloadUrl)}">
+          <span class="settings-row__label">下载更新包</span>
+          <span class="settings-row__chevron" aria-hidden="true">›</span>
+        </button>
+        <code class="update-card__url">${escapeHtml(result.downloadUrl)}</code>`
+        : ''
+    }
+    ${result.sha256 ? `<p class="update-card__hash">SHA-256：${escapeHtml(result.sha256)}</p>` : ''}
+    <p class="settings-group__hint">下载后核对校验值，退出知树再替换程序文件；不会静默安装。</p>
+  </section>`;
+}
+
 function aboutPage(input: SettingsViewInput): string {
+  const update = input.update ?? EMPTY_UPDATE_STATE;
   return `<section class="view view--settings">
     ${subpageHead('关于')}
-    <div class="settings-list">
+    <form class="settings-list" data-form="settings">
       <section class="settings-group">
         <div class="settings-row">
-          <span class="settings-row__label">版本</span>
+          <span class="settings-row__label">当前版本</span>
           <span class="settings-row__value">${escapeHtml(input.version)}</span>
         </div>
+        <label class="settings-control settings-control--stack">
+          <span class="settings-row__label">更新清单地址</span>
+          <input name="updateUrl" type="url" value="${escapeHtml(input.settings.updateUrl)}" placeholder="http://内网服务器/knowtree/latest.json" autocomplete="off">
+        </label>
+        <button class="settings-row" type="submit">
+          <span class="settings-row__label">保存地址</span>
+          <span class="settings-row__chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="settings-row" type="button" data-action="check-update">
+          <span class="settings-row__label">检查更新</span>
+          <span class="settings-row__value">${update.checking ? '正在检查…' : '手动检查'}</span>
+        </button>
       </section>
-      <p class="settings-group__hint">先收下来，再决定要不要留下。没有账号，没有云端，没有静默上传。</p>
-    </div>
+    </form>
+    ${updateStatusHtml(update)}
+    <p class="settings-group__hint">只检查、提示并打开下载页，不会自动安装；先收下来，再决定要不要留下。没有账号，没有云端，没有静默上传。</p>
   </section>`;
 }
 

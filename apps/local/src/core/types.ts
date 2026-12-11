@@ -79,6 +79,8 @@ export interface Settings {
   aiEnabled: boolean;
   aiConsentAt: string | null;
   aiLastError: string | null;
+  /** 内网升级清单地址；留空表示不检查更新。 */
+  updateUrl: string;
 }
 
 export interface CaptureInput {
