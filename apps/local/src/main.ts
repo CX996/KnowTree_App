@@ -14,7 +14,7 @@ import {
   testAiConnection,
   type AiConfigView,
 } from './platform/ai-config';
-import { fetchLinkContent } from './platform/content-client';
+import { contentFetchSupported, fetchLinkContent } from './platform/content-client';
 import { checkForUpdate, normalizeWebUrl, openUpdateLink } from './platform/update-client';
 import {
   isDesktopShell,
@@ -158,6 +158,7 @@ async function ingestDocumentFile(file: File): Promise<void> {
       sourceType: 'file',
       fileName: parsed.sourceName,
       mimeType: parsed.sourceMime,
+      previewHtml: parsed.previewHtml ?? null,
     });
     await go('inbox');
     toast(`已收进收件箱：${parsed.titleFromFile}`);
@@ -350,6 +351,7 @@ async function render(): Promise<void> {
         duplicate: inbox.filter((entry) => entry.duplicateOf !== null).length,
         aiError: inbox.filter((entry) => entry.aiStatus === 'error').length,
       },
+      canFetch: contentFetchSupported(),
     });
   } else if (route === 'review') {
     const today = await svc().today();
@@ -484,7 +486,7 @@ async function openDetail(id: string): Promise<void> {
     return;
   }
   detailId = id;
-  openSheet(archiveDetailHtml(entry), 'detail');
+  openSheet(archiveDetailHtml(entry, { canFetch: contentFetchSupported() }), 'detail');
 }
 
 async function openNode(nodeId: string | null): Promise<void> {
@@ -767,6 +769,17 @@ async function ensureAiConsent(): Promise<boolean> {
 
 async function runFetch(id: string): Promise<void> {
   if (fetching.has(id)) return;
+  if (!contentFetchSupported()) {
+    try {
+      await svc().markFetchSkipped(id);
+    } catch {
+      // 条目可能在操作期间被删除。
+    }
+    toast('当前桌面版暂不支持抓取正文，链接已保留');
+    await render().catch(showFatal);
+    if (sheetMode === 'detail' && detailId === id) await openDetail(id);
+    return;
+  }
   fetching.add(id);
   try {
     const entry = await svc().getEntry(id);
@@ -1405,11 +1418,15 @@ root.addEventListener('submit', (event) => {
           content: content || sourceUrl,
           sourceUrl: sourceUrl || null,
         });
+        const canFetch = contentFetchSupported();
+        if (entry.sourceType === 'link' && entry.sourceUrl && !canFetch) {
+          await svc().markFetchSkipped(entry.id);
+        }
         form.reset();
         closeSheet();
         toast('已收进收件箱');
         await go('inbox');
-        if (entry.sourceType === 'link' && entry.sourceUrl) void runFetch(entry.id);
+        if (entry.sourceType === 'link' && entry.sourceUrl && canFetch) void runFetch(entry.id);
       } catch (error) {
         toast(errorMessage(error, '收下失败'));
       }

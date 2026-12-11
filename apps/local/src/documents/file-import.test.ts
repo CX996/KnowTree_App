@@ -24,6 +24,16 @@ describe('readDocumentFile', () => {
     expect(parsed.sourceMime).toBe('text/plain');
   });
 
+  it('keeps the original HTML snapshot while converting the body', async () => {
+    const parsed = await readDocumentFile(
+      documentFile('页面.html', '<html><body><h1>标题</h1><p>正文</p></body></html>', 'text/html'),
+    );
+
+    expect(parsed.markdown).toContain('# 标题');
+    expect(parsed.previewHtml).toContain('<h1>标题</h1>');
+    expect(parsed.sourceMime).toBe('text/html');
+  });
+
   it('rejects unsupported formats with a friendly code', async () => {
     await expect(
       readDocumentFile(documentFile('截图.png', 'x', 'image/png')),

@@ -91,6 +91,8 @@ export interface CaptureInput {
   sourceApp?: string | null;
   fileName?: string | null;
   mimeType?: string | null;
+  /** HTML 文件导入时保留原始页面，用于详情页快照。 */
+  previewHtml?: string | null;
 }
 
 export interface ReviewView {

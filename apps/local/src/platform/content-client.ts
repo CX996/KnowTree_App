@@ -1,6 +1,23 @@
 import type { FetchedContent } from '../core/service';
+import { isDesktopShell } from './notifications';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * 打包后的 Tauri 壳没有 Vite 的 /api 代理；tauri dev 加载 Vite 开发服务器时仍可用。
+ * Windows 打包版使用 http(s)://tauri.localhost，macOS/Linux 使用 tauri://localhost。
+ */
+export function isLocalApiAvailableAt(
+  desktop: boolean,
+  location: Pick<Location, 'protocol' | 'hostname'>,
+): boolean {
+  if (!desktop) return true;
+  return location.protocol !== 'tauri:' && location.hostname !== 'tauri.localhost';
+}
+
+export function contentFetchSupported(): boolean {
+  return isLocalApiAvailableAt(isDesktopShell(), window.location);
+}
 
 export class ContentFetchError extends Error {
   constructor(

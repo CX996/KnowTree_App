@@ -10,6 +10,7 @@ export interface CaptureValues {
   sourceApp: string | null;
   fileName: string | null;
   mimeType: string | null;
+  previewHtml: string | null;
   rawContent: string;
   contentHash: string;
   canonicalUrl: string | null;
@@ -18,6 +19,8 @@ export interface CaptureValues {
 
 const BARE_URL = /^https?:\/\/\S+$/i;
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
+// 与文档解析器保持同一量级，避免外部调用写入过大的快照。
+const MAX_PREVIEW_HTML_CHARS = 300_000;
 const SENTENCE_PUNCTUATION = new Set([
   '.', ',', ';', ':', '!', '?', '\'', '"',
   '。', '，', '；', '：', '！', '？',
@@ -85,6 +88,10 @@ export async function normalizeCapture(input: CaptureInput): Promise<CaptureValu
   const content = rawContent.trim();
   const fileName = input.fileName?.trim() || null;
   const mimeType = input.mimeType?.trim() || null;
+  const previewHtml =
+    typeof input.previewHtml === 'string' && input.previewHtml.trim()
+      ? input.previewHtml.slice(0, MAX_PREVIEW_HTML_CHARS)
+      : null;
   const requestedSource = input.sourceType ?? 'text';
   const explicitUrl = typeof input.sourceUrl === 'string' ? input.sourceUrl.trim() : '';
   const canonicalExplicit = explicitUrl ? canonicalizeUrl(explicitUrl) : null;
@@ -132,6 +139,7 @@ export async function normalizeCapture(input: CaptureInput): Promise<CaptureValu
     sourceApp: input.sourceApp?.trim() || null,
     fileName,
     mimeType,
+    previewHtml,
     rawContent,
     contentHash: await contentHash(finalContent),
     canonicalUrl: sourceUrl,

@@ -66,6 +66,30 @@ describe('capture', () => {
     expect((await service.getEntry(first.id))?.status).toBe('inbox');
   });
 
+  it('HTML 文件入库后保留网页快照', async () => {
+    const { service } = createService();
+    const entry = await service.capture({
+      content: '# 正文',
+      sourceType: 'file',
+      fileName: '页面.html',
+      mimeType: 'text/html',
+      previewHtml: '<!doctype html><html><body><p>原始页面</p></body></html>',
+    });
+
+    expect(entry.sourceType).toBe('file');
+    expect(entry.previewHtml).toContain('原始页面');
+  });
+
+  it('没有抓取代理时清除 pending，避免下次启动误报中断', async () => {
+    const { service } = createService();
+    const entry = await service.capture({ content: 'https://example.com/post' });
+    expect(entry.fetchStatus).toBe('pending');
+
+    const skipped = await service.markFetchSkipped(entry.id);
+    expect(skipped.fetchStatus).toBe('none');
+    expect(skipped.fetchError).toBeNull();
+  });
+
   it('链接进入收件箱、标题取域名、等待抓取', async () => {
     const { service } = createService();
     const entry = await service.capture({ content: 'https://example.com/post?utm_source=x' });

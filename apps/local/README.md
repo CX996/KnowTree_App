@@ -30,7 +30,7 @@
 - 账号、云同步、端到端加密。
 - 自动存档、自动丢弃、批量多选。
 - 链接内图片下载、语义搜索。
-- 打包后的桌面版内置 AI 代理或链接抓取服务。
+- 打包后的桌面版内置链接抓取服务。
 
 图片、扫描件 OCR 和附件在后续版本；Android 分享与离线存储在 v0.3。
 
@@ -59,9 +59,12 @@ corepack pnpm --dir apps/local dev -- --host
 
 ## 配置真实 AI
 
-在本地开发或预览代理运行时，不配置 Key 也能用：AI 整理使用明确标注的“模拟 AI”，只在本机生成确定性结果，不联网。打包后的桌面壳没有代理，真实 AI 不可用。
+在本地开发或预览代理运行时，不配置 Key 也能用：AI 整理使用明确标注的“模拟 AI”，只在本机生成确定性结果，不联网。打包后的桌面版在“设置 → AI”里填写 Base URL、Key 和模型后，由原生通道直连上游，不需要本地代理。
 
 需要真实 AI 时：
+
+- 本地开发 / 预览代理：按下面的 `.env.local` 配置。
+- 打包后的桌面版：打开“设置 → AI”，填 Base URL、Key 和模型。
 
 ```powershell
 Copy-Item apps/local/.env.example apps/local/.env.local
@@ -80,7 +83,7 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 - Key 只由 Vite 的 Node 代理读取；不要写进代码、HTML、日志、导出文件或 Git。
 - `.env.local` 已被 Git 忽略。不要把真实 Key 填进 `.env.example`。
 - 模型在代理里锁死为 `deepseek-flash`。前端不能指定模型；上游拒绝该模型时，代理直接报错，不会静默切换其他模型或服务商。
-- 真实 AI 只在本地开发或预览代理运行时可用。打包后的桌面壳没有内置代理，v0.1 只把它当作界面与本地数据测试壳。
+- 真实 AI 在本地开发、预览代理和打包后的桌面版都可用。桌面版走原生通道，Key 存 Windows 凭据管理器，不进入前端 bundle 或导出文件。
 
 检查代理状态（不会返回 Key）：
 
@@ -124,7 +127,7 @@ curl.exe -s http://localhost:5173/api/ai/status
 
 ## 桌面版（Tauri，可选）
 
-桌面版沿用现有 Tauri 2 壳，主要作为本地测试和 SQLite 验证环境。
+桌面版沿用现有 Tauri 2 壳，是内网交付的主要形态，使用 SQLite 存储。
 
 本机工具链全部位于 E 盘，不需要管理员权限：
 

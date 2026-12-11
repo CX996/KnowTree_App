@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { fetchLinkContent } from './content-client';
+import { fetchLinkContent, isLocalApiAvailableAt } from './content-client';
+
+describe('isLocalApiAvailableAt', () => {
+  it('keeps the proxy available in the browser and tauri dev', () => {
+    expect(isLocalApiAvailableAt(false, { protocol: 'http:', hostname: 'localhost' })).toBe(true);
+    expect(isLocalApiAvailableAt(true, { protocol: 'http:', hostname: 'localhost' })).toBe(true);
+  });
+
+  it('disables the proxy in the packaged Tauri shell', () => {
+    expect(isLocalApiAvailableAt(true, { protocol: 'http:', hostname: 'tauri.localhost' })).toBe(false);
+    expect(isLocalApiAvailableAt(true, { protocol: 'https:', hostname: 'tauri.localhost' })).toBe(false);
+    expect(isLocalApiAvailableAt(true, { protocol: 'tauri:', hostname: 'localhost' })).toBe(false);
+  });
+});
 
 describe('fetchLinkContent', () => {
   it('returns the extracted article', async () => {

@@ -52,6 +52,18 @@ describe('normalizeCapture', () => {
     expect(pdf.captureType).toBe('pdf');
   });
 
+  it('HTML 文件导入时保留原始页面快照', async () => {
+    const value = await normalizeCapture({
+      content: '# 正文',
+      sourceType: 'file',
+      fileName: '页面.html',
+      mimeType: 'text/html',
+      previewHtml: '<!doctype html><html><body><p>原始页面</p></body></html>',
+    });
+    expect(value.captureType).toBe('docx');
+    expect(value.previewHtml).toContain('原始页面');
+  });
+
   it('声明 link 但没有有效 URL 时降级为 text', async () => {
     const value = await normalizeCapture({ content: '一段评论', sourceType: 'link' });
     expect(value.sourceType).toBe('text');

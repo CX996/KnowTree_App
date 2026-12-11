@@ -20,6 +20,8 @@ export interface InboxViewInput {
   entries: Entry[];
   filter: InboxFilter;
   counts: InboxCounts;
+  /** 打包后的桌面壳没有本地抓取代理时传 false，隐藏抓取按钮。 */
+  canFetch?: boolean;
 }
 
 const FILTERS: Array<{ value: InboxFilter; label: string }> = [
@@ -29,7 +31,7 @@ const FILTERS: Array<{ value: InboxFilter; label: string }> = [
   { value: 'ai-error', label: 'AI 失败' },
 ];
 
-function inboxItem(entry: Entry): string {
+function inboxItem(entry: Entry, canFetch: boolean): string {
   const suggestion = suggestionLabel(entry.aiSuggestion);
   const aiBadge =
     suggestion && (entry.aiStatus === 'done' || entry.aiStatus === 'mock')
@@ -40,9 +42,12 @@ function inboxItem(entry: Entry): string {
   const duplicate = entry.duplicateOf
     ? '<span class="pill pill--warn">疑似重复</span>'
     : '';
-  const fetch = fetchLabel(entry);
+  const fetch = fetchLabel(entry, canFetch);
   const fetchAction =
-    entry.sourceType === 'link' && entry.fetchStatus !== 'done' && entry.fetchStatus !== 'pending'
+    canFetch
+    && entry.sourceType === 'link'
+    && entry.fetchStatus !== 'done'
+    && entry.fetchStatus !== 'pending'
       ? `<button class="btn btn-quiet" data-action="fetch-link" data-id="${escapeHtml(entry.id)}" type="button">${
           entry.fetchStatus === 'error' ? '重试抓取' : '抓正文'
         }</button>`
@@ -78,6 +83,7 @@ function inboxItem(entry: Entry): string {
     <div class="inbox-item__meta">
       <span>${escapeHtml(aiStatusLabel(entry))}</span>
       ${fetch ? `<span>${escapeHtml(fetch)}</span>` : ''}
+      ${entry.sourceType === 'file' && entry.fileName ? `<span>${escapeHtml(entry.fileName)}</span>` : ''}
       ${entry.aiModel ? `<span>${escapeHtml(entry.aiModel)}</span>` : ''}
     </div>
     <div class="inbox-item__actions">
@@ -96,8 +102,9 @@ export function inboxView(input: InboxViewInput): string {
     (item) =>
       `<button class="filter-chip${item.value === input.filter ? ' is-active' : ''}" data-action="inbox-filter" data-filter="${item.value}" type="button" aria-pressed="${item.value === input.filter}">${item.label}</button>`,
   ).join('');
+  const canFetch = input.canFetch !== false;
   const body = input.entries.length
-    ? `<div class="inbox-list">${input.entries.map(inboxItem).join('')}</div>`
+    ? `<div class="inbox-list">${input.entries.map((entry) => inboxItem(entry, canFetch)).join('')}</div>`
     : emptyState(
         input.filter === 'all' ? '收件箱是空的' : '这个筛选下没有条目',
         input.filter === 'all'

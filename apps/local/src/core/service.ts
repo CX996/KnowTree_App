@@ -181,7 +181,7 @@ export class KnowTreeService {
     const entry: Entry = {
       id: this.idFactory(),
       ...values,
-      previewHtml: null,
+      previewHtml: values.previewHtml,
       fetchError: null,
       status: 'inbox',
       savedAt: timestamp,
@@ -413,6 +413,19 @@ export class KnowTreeService {
     const updated: Entry = {
       ...entry,
       fetchStatus: 'pending',
+      fetchError: null,
+      updatedAt: this.clock().toISOString(),
+    };
+    await this.repo.putEntry(updated);
+    return updated;
+  }
+
+  /** 当前环境没有抓取代理时清掉 pending，避免下次启动被误判为中断。 */
+  async markFetchSkipped(id: string): Promise<Entry> {
+    const entry = await this.requireEntry(id);
+    const updated: Entry = {
+      ...entry,
+      fetchStatus: 'none',
       fetchError: null,
       updatedAt: this.clock().toISOString(),
     };

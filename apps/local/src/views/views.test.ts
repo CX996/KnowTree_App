@@ -50,6 +50,43 @@ describe('inboxView', () => {
     expect(html).toContain('1 条疑似重复');
   });
 
+  it('hides fetch actions when the packaged desktop has no proxy', () => {
+    const html = inboxView({
+      filter: 'all',
+      counts: { total: 1, aiPending: 0, duplicate: 0, aiError: 0 },
+      canFetch: false,
+      entries: [
+        makeEntry({
+          sourceType: 'link',
+          captureType: 'link',
+          sourceUrl: 'https://example.com/post',
+          fetchStatus: 'none',
+        }),
+      ],
+    });
+
+    expect(html).not.toContain('data-action="fetch-link"');
+    expect(html).toContain('桌面版暂不支持抓取正文');
+    expect(html).toContain('data-action="archive"');
+  });
+
+  it('shows file formats and original file names', () => {
+    const html = inboxView({
+      filter: 'all',
+      counts: { total: 1, aiPending: 1, duplicate: 0, aiError: 0 },
+      entries: [
+        makeEntry({
+          sourceType: 'file',
+          captureType: 'pdf',
+          fileName: '报告.pdf',
+        }),
+      ],
+    });
+
+    expect(html).toContain('>PDF<');
+    expect(html).toContain('报告.pdf');
+  });
+
   it('shows a capture entry point when empty', () => {
     const html = inboxView({
       entries: [],
@@ -315,6 +352,80 @@ describe('archiveDetailHtml', () => {
     expect(html).not.toContain('# 原理说明');
     expect(html).not.toContain('<script>alert');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+
+  it('renders PDF and TXT content as plain text', () => {
+    const pdf = archiveDetailHtml(
+      makeEntry({
+        status: 'archived',
+        captureType: 'pdf',
+        fileName: '报告.pdf',
+        content: '# 不是标题\n\n**不是加粗**',
+      }),
+    );
+    expect(pdf).toContain('# 不是标题');
+    expect(pdf).toContain('**不是加粗**');
+    expect(pdf).not.toContain('<h3>不是标题</h3>');
+    expect(pdf).not.toContain('<strong>不是加粗</strong>');
+
+    const txt = archiveDetailHtml(
+      makeEntry({
+        status: 'archived',
+        captureType: 'docx',
+        fileName: '说明.txt',
+        content: '> 不是引用',
+      }),
+    );
+    expect(txt).toContain('&gt; 不是引用');
+    expect(txt).not.toContain('<blockquote>');
+  });
+
+  it('hides fetch actions in the packaged desktop detail', () => {
+    const html = archiveDetailHtml(
+      makeEntry({
+        status: 'archived',
+        sourceType: 'link',
+        captureType: 'link',
+        sourceUrl: 'https://example.com/post',
+        fetchStatus: 'none',
+      }),
+      { canFetch: false },
+    );
+
+    expect(html).not.toContain('data-action="fetch-link"');
+    expect(html).toContain('桌面版暂不支持抓取正文');
+    expect(html).toContain('当前桌面版暂不支持抓取正文');
+  });
+
+  it('shows the original file name in archive details', () => {
+    const html = archiveDetailHtml(
+      makeEntry({
+        status: 'archived',
+        sourceType: 'file',
+        captureType: 'pdf',
+        fileName: '报告.pdf',
+      }),
+    );
+
+    expect(html).toContain('>PDF<');
+    expect(html).toContain('报告.pdf');
+  });
+
+  it('shows the stored fetch error reason', () => {
+    const html = archiveDetailHtml(
+      makeEntry({
+        status: 'archived',
+        sourceType: 'link',
+        captureType: 'link',
+        sourceUrl: 'https://example.com/post',
+        fetchStatus: 'error',
+        fetchError: '抓取超时 <x>',
+      }),
+    );
+
+    expect(html).toContain('抓取失败原因');
+    expect(html).toContain('抓取超时 &lt;x&gt;');
+    expect(html).not.toContain('抓取超时 <x>');
   });
 
   it('keeps inbox actions available from the detail sheet', () => {

@@ -34,6 +34,11 @@ function tagsHtml(tags: string[]): string {
     .join('')}</div>`;
 }
 
+/** PDF 和 TXT 导入的是纯文本，不能按 Markdown 语法解析。 */
+function isPlainTextEntry(entry: Entry): boolean {
+  return entry.captureType === 'pdf' || /\.txt$/i.test(entry.fileName ?? '');
+}
+
 function archiveItem(entry: Entry): string {
   return `<article class="archive-item" data-entry-id="${escapeHtml(entry.id)}">
     <div class="archive-item__head">
@@ -84,7 +89,7 @@ export function archiveView(input: ArchiveViewInput): string {
   </section>`;
 }
 
-function detailAction(entry: Entry): string {
+function detailAction(entry: Entry, canFetch: boolean): string {
   const reviewToggle =
     entry.status === 'archived'
       ? `<button class="btn btn-quiet" data-action="toggle-review" data-id="${escapeHtml(entry.id)}" data-excluded="${entry.reviewExcluded ? 'false' : 'true'}" type="button">${entry.reviewExcluded ? '加入回顾' : '排除回顾'}</button>`
@@ -111,7 +116,8 @@ function detailAction(entry: Entry): string {
           entry.aiStatus === 'none' ? 'AI 整理' : '重新整理'
         }</button>`;
   const fetchAction =
-    entry.status !== 'discarded'
+    canFetch
+    && entry.status !== 'discarded'
     && entry.sourceType === 'link'
     && entry.fetchStatus !== 'done'
     && entry.fetchStatus !== 'pending'
@@ -131,7 +137,13 @@ function detailAction(entry: Entry): string {
   </div>`;
 }
 
-export function archiveDetailHtml(entry: Entry): string {
+export interface ArchiveDetailOptions {
+  /** 打包后的桌面壳没有本地抓取代理时传 false，隐藏抓取按钮。 */
+  canFetch?: boolean;
+}
+
+export function archiveDetailHtml(entry: Entry, options: ArchiveDetailOptions = {}): string {
+  const canFetch = options.canFetch !== false;
   const url = safeHttpUrl(entry.sourceUrl);
   const summary = entry.aiSummary
     ? `<section class="detail__ai">
@@ -166,8 +178,16 @@ export function archiveDetailHtml(entry: Entry): string {
       </section>`
     : '';
 
+  const fetchError = entry.fetchStatus === 'error' && entry.fetchError
+    ? `<p class="detail__reason">抓取失败原因：${escapeHtml(entry.fetchError)}</p>`
+    : '';
+  const fetchHint = !canFetch && entry.sourceType === 'link' && entry.fetchStatus !== 'done'
+    ? '<p class="detail__reason">当前桌面版暂不支持抓取正文；链接已保留，可以手动编辑补充内容。</p>'
+    : '';
+
   const content = renderDocumentPreview(entry.content, {
     limit: Number.POSITIVE_INFINITY,
+    plain: isPlainTextEntry(entry),
   });
 
   return `<article class="detail" data-entry-id="${escapeHtml(entry.id)}">
@@ -180,19 +200,27 @@ export function archiveDetailHtml(entry: Entry): string {
     </header>
     <div class="detail__meta">
       <span class="pill">${sourceLabel(entry)}</span>
+      ${entry.sourceType === 'file' && entry.fileName ? `<span>${escapeHtml(entry.fileName)}</span>` : ''}
       <span>${formatDateTime(entry.savedAt)} 收录</span>
       ${entry.archivedAt ? `<span>${formatDateTime(entry.archivedAt)} 存档</span>` : ''}
       ${entry.aiStatus === 'done' || entry.aiStatus === 'mock' ? `<span>${escapeHtml(aiStatusLabel(entry))}</span>` : ''}
       ${entry.fetchStatus === 'done' ? '<span>正文已离线</span>' : ''}
-      ${entry.fetchStatus === 'error' ? `<span>${escapeHtml(fetchLabel(entry))}</span>` : ''}
+      ${
+        entry.fetchStatus === 'error'
+        || (!canFetch && entry.sourceType === 'link' && entry.fetchStatus !== 'done')
+          ? `<span>${escapeHtml(fetchLabel(entry, canFetch))}</span>`
+          : ''
+      }
       ${entry.reviewExcluded ? '<span>不进回顾</span>' : ''}
     </div>
     ${url ? `<a class="detail__link" href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(url)}</a>` : ''}
+    ${fetchError}
+    ${fetchHint}
     ${summary}
     ${nodeSuggestion}
     ${snapshot}
     <section class="detail__content">${content}</section>
-    ${detailAction(entry)}
+    ${detailAction(entry, canFetch)}
   </article>`;
 }
 
