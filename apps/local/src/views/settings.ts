@@ -224,7 +224,7 @@ function aiPage(input: SettingsViewInput): string {
           <span class="settings-row__chevron" aria-hidden="true">›</span>
         </button>
       </section>
-      <p class="settings-group__hint">Key 只存本机 Windows 凭据管理器，不上传、不导出、不进入日志；请求由本机直连上面的接口。</p>
+      <p class="settings-group__hint">Key 只存本机 Windows 凭据管理器，不上传、不导出、不进入日志；请求由本机直连上面的接口。Base URL 支持 http:// 与 https://；http 会明文传输 Key，只建议在可信内网使用。</p>
     </form>`
     : '';
 

@@ -130,10 +130,10 @@ pub fn validate_base_url(value: &str) -> Result<String, String> {
         return Err("Base URL 过长".to_string());
     }
     let url = reqwest::Url::parse(trimmed)
-        .map_err(|_| "Base URL 格式不正确，必须以 https:// 开头".to_string())?;
+        .map_err(|_| "Base URL 格式不正确，必须以 http:// 或 https:// 开头".to_string())?;
     let scheme = url.scheme();
     if scheme != "https" && scheme != "http" {
-        return Err("Base URL 必须以 https:// 开头".to_string());
+        return Err("Base URL 必须以 http:// 或 https:// 开头".to_string());
     }
     if !url.username().is_empty() || url.password().is_some() {
         return Err("Base URL 不能包含用户名或密码".to_string());
@@ -144,13 +144,8 @@ pub fn validate_base_url(value: &str) -> Result<String, String> {
     if url.fragment().is_some() {
         return Err("Base URL 不能包含片段".to_string());
     }
-    let host = url
-        .host_str()
-        .ok_or_else(|| "Base URL 缺少主机名".to_string())?;
-    let local_host =
-        host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]";
-    if scheme == "http" && !local_host {
-        return Err("只允许 https://，本地地址可使用 http://localhost 或 http://127.0.0.1".to_string());
+    if url.host_str().is_none() {
+        return Err("Base URL 缺少主机名".to_string());
     }
     Ok(trimmed.to_string())
 }
@@ -331,7 +326,8 @@ mod tests {
         assert!(validate_base_url("api.deepseek.com").is_err());
         assert!(validate_base_url("ftp://api.deepseek.com").is_err());
         assert!(validate_base_url("https://api deepseek.com").is_err());
-        assert!(validate_base_url("http://api.deepseek.com").is_err());
+        assert!(validate_base_url("http://api.deepseek.com").is_ok());
+        assert!(validate_base_url("http://10.0.0.8:8000/v1").is_ok());
         assert!(validate_base_url("http://localhost:11434").is_ok());
         assert!(validate_base_url("http://127.0.0.1:8080/v1").is_ok());
         assert!(validate_base_url("https://example.com").is_ok());
