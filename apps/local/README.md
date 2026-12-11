@@ -134,13 +134,15 @@ curl.exe -s http://localhost:5173/api/ai/status
 ```powershell
 corepack pnpm --dir apps/local desktop:dev:gnu     # 桌面窗口开发模式
 corepack pnpm --dir apps/local desktop:build:gnu   # 构建 exe（不生成安装包）
+powershell -ExecutionPolicy Bypass -File apps/local/scripts/package.ps1  # 构建并打包免安装 ZIP
 ```
 
-产物：`E:\DevTools\cargo-target\release\knowtree-local.exe`。运行时目录里必须有 `WebView2Loader.dll`，构建脚本会自动复制。
+产物：`E:\DevTools\cargo-target\release\knowtree-local.exe`。运行时目录里必须有 `WebView2Loader.dll`，构建脚本会自动复制。打包脚本输出到根目录 `artifacts/`（已忽略，不进 Git）。
 
 注意：
 
-- 打包后的桌面版没有 Node 代理：AI 状态读不到，界面会提示无法读取 AI 状态；链接抓取直接失败但内容保留。需要真实能力时使用 `dev` 或 `preview`。
+- 打包后的桌面版没有 Node 代理：链接抓正文不可用，条目和手写内容不受影响；AI 配置由桌面版原生通道直连上游，不需要本地代理。
+- “设置 → 关于”可填写内网升级清单地址并检查更新；只提示版本和打开下载页，不自动安装。部署、清单格式与回滚见 [docs/ops/内网部署与升级.md](../../docs/ops/内网部署与升级.md)。
 - 关闭窗口不会退出应用，而是隐藏到系统托盘；从托盘选择“退出”才会结束进程。
 - 开发模式与发布版共用同一个 SQLite 文件；调试前先导出备份，或使用独立数据目录。
 - `build.rs` 会把图标复制到 ASCII 路径再嵌入资源，因为 MinGW 的 `windres` 无法打开含中文的路径。
