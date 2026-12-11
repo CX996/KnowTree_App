@@ -104,6 +104,14 @@ describe('captureFormHtml', () => {
     expect(html).toContain('data-form="capture"');
   });
 
+  it('offers local file selection and lists supported formats', () => {
+    const html = captureFormHtml();
+    expect(html).toContain('data-action="pick-file"');
+    expect(html).toContain('data-file-input');
+    expect(html).toContain('accept=".md,.markdown,.txt,.html,.htm,.docx,.pdf"');
+    expect(html).toContain('文本型 PDF');
+  });
+
   it('does not block source-url-only capture with native validation', () => {
     const doc = new DOMParser().parseFromString(captureFormHtml(), 'text/html');
     const content = doc.querySelector<HTMLTextAreaElement>('textarea[name="content"]');

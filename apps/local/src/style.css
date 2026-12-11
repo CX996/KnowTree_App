@@ -2857,6 +2857,7 @@ body::before {
   padding: 24px;
   background: rgba(3, 5, 3, 0.74);
   backdrop-filter: blur(14px);
+  pointer-events: none;
 }
 
 .drop-overlay__card {

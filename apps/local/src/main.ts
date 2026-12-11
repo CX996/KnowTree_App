@@ -5,6 +5,7 @@ import { filterInbox, type InboxFilter } from './core/items';
 import { KnowTreeService, type OrganizeScope } from './core/service';
 import { TreeService } from './core/tree';
 import type { Entry, Node, Settings, Stats } from './core/types';
+import { DOCUMENT_FILE_HINT, readDocumentFile } from './documents/file-import';
 import { enrichEntry, fetchAiStatus, type AiStatus } from './platform/ai-client';
 import {
   clearAiConfig,
@@ -75,6 +76,8 @@ let aiConfig: AiConfigView | null = null;
 let aiError: string | null = null;
 let settingsPage: SettingsPage = 'root';
 let updateState: UpdateViewState = { checking: false, error: null, result: null };
+let fileImporting = false;
+let dragDepth = 0;
 const fetching = new Set<string>();
 
 interface OrganizeFailure {
@@ -123,6 +126,79 @@ function escapeSettingsPage(value: string | undefined): SettingsPage | null {
 function errorMessage(error: unknown, fallback: string): string {
   if (typeof error === 'string' && error.trim()) return error;
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function setDropOverlay(visible: boolean): void {
+  const overlay = root.querySelector<HTMLElement>('#dropOverlay');
+  if (overlay) overlay.hidden = !visible;
+}
+
+function resetDrag(): void {
+  dragDepth = 0;
+  setDropOverlay(false);
+}
+
+function hasFilePayload(event: DragEvent): boolean {
+  const types = event.dataTransfer?.types;
+  return types ? Array.from(types).includes('Files') : false;
+}
+
+async function ingestDocumentFile(file: File): Promise<void> {
+  if (fileImporting) {
+    toast('正在解析上一份文档，请稍候');
+    return;
+  }
+  fileImporting = true;
+  try {
+    toast(`正在解析：${file.name}`);
+    const parsed = await readDocumentFile(file);
+    await svc().capture({
+      title: parsed.titleFromFile,
+      content: parsed.markdown,
+      sourceType: 'file',
+      fileName: parsed.sourceName,
+      mimeType: parsed.sourceMime,
+    });
+    await go('inbox');
+    toast(`已收进收件箱：${parsed.titleFromFile}`);
+  } catch (error) {
+    toast(errorMessage(error, '文档解析失败'));
+  } finally {
+    fileImporting = false;
+  }
+}
+
+function installFileDrop(): void {
+  window.addEventListener('dragenter', (event) => {
+    if (!hasFilePayload(event)) return;
+    event.preventDefault();
+    dragDepth += 1;
+    setDropOverlay(true);
+  });
+
+  window.addEventListener('dragover', (event) => {
+    if (!hasFilePayload(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    setDropOverlay(true);
+  });
+
+  window.addEventListener('dragleave', () => {
+    if (dragDepth === 0) return;
+    dragDepth -= 1;
+    if (dragDepth === 0) setDropOverlay(false);
+  });
+
+  window.addEventListener('dragend', resetDrag);
+
+  window.addEventListener('drop', (event) => {
+    const files = event.dataTransfer?.files;
+    if (!hasFilePayload(event) && !(files && files.length > 0)) return;
+    event.preventDefault();
+    resetDrag();
+    const file = files?.[0];
+    if (file) void ingestDocumentFile(file);
+  });
 }
 
 function escapeRoute(value: string): Route | null {
@@ -185,6 +261,13 @@ function shell(): void {
           <span>设置</span>
         </button>
       </nav>
+      <div class="drop-overlay" id="dropOverlay" hidden aria-hidden="true">
+        <div class="drop-overlay__card">
+          <div class="drop-overlay__sigil" aria-hidden="true">收</div>
+          <h2 class="drop-overlay__title">松手，收进知树</h2>
+          <p class="drop-overlay__hint">${DOCUMENT_FILE_HINT}</p>
+        </div>
+      </div>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
       <dialog class="sheet" id="sheet" aria-label="详情与操作">
         <div class="sheet__panel" id="sheetPanel"></div>
@@ -810,6 +893,9 @@ async function handleAction(
     case 'open-capture':
       openCapture();
       return;
+    case 'pick-file':
+      root.querySelector<HTMLInputElement>('[data-file-input]')?.click();
+      return;
     case 'close-capture':
     case 'close-detail':
     case 'close-edit':
@@ -1289,6 +1375,14 @@ root.addEventListener('click', (event) => {
   }
 });
 
+root.addEventListener('change', (event) => {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || !input.matches('[data-file-input]')) return;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) void ingestDocumentFile(file);
+});
+
 root.addEventListener('submit', (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
@@ -1659,6 +1753,7 @@ async function bootstrap(): Promise<void> {
   service = new KnowTreeService(repository);
   tree = new TreeService(repository);
   await svc().recoverInterruptedJobs();
+  installFileDrop();
 
   const dialog = sheetDialog();
   dialog?.addEventListener('click', (event) => {
